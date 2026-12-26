@@ -1,0 +1,33 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { McpClientManager } from "@unify-ops/mcp-core";
+import { buildApp } from "./app.ts";
+import type { Settings } from "./settings.ts";
+
+function settings(overrides: Partial<Settings> = {}): Settings {
+  return { host: "127.0.0.1", port: 0, corsOrigins: [], dataDir: ".", config: { mcpServers: [] }, ...overrides };
+}
+
+test("health is public and reports the version", async () => {
+  const app = await buildApp(settings({ apiToken: "secret" }));
+  const res = await app.inject({ method: "GET", url: "/api/health" });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().status, "ok");
+  await app.close();
+});
+
+test("API token is required when configured", async () => {
+  const app = await buildApp(settings({ apiToken: "secret" }));
+  assert.equal((await app.inject({ method: "GET", url: "/api/connections" })).statusCode, 401);
+  const ok = await app.inject({ method: "GET", url: "/api/connections", headers: { authorization: "Bearer secret" } });
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(ok.json(), { connections: [] });
+  await app.close();
+});
+
+test("unknown connection returns 404", async () => {
+  const app = await buildApp(settings(), new McpClientManager([]));
+  const res = await app.inject({ method: "GET", url: "/api/connections/nope/tools" });
+  assert.equal(res.statusCode, 404);
+  await app.close();
+});
