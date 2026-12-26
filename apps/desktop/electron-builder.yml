@@ -13,6 +13,7 @@ extraResources:
     to: ui
 win:
   target: nsis
+  icon: static/icon.png
 nsis:
   oneClick: false
   perMachine: false
@@ -20,6 +21,8 @@ nsis:
 mac:
   target: dmg
   category: public.app-category.business
+  icon: static/icon.png
 linux:
   target: AppImage
   category: Office
+  icon: static/icon.png

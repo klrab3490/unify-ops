@@ -22,6 +22,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(boot).catch(fail);
 }
 
+const APP_ICON_PATH = path.join(__dirname, "..", "static", "icon.png");
+
 function createAppWindow(url: string): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
@@ -29,6 +31,7 @@ function createAppWindow(url: string): BrowserWindow {
     minWidth: 1024,
     minHeight: 640,
     title: "Unify Ops",
+    icon: APP_ICON_PATH,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   // External links open in the default browser, not inside the app.
