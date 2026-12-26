@@ -1,0 +1,25 @@
+appId: com.unifyops.desktop
+productName: Unify Ops
+directories:
+  output: release
+files:
+  - dist/**
+  - static/**
+  - package.json
+extraResources:
+  - from: .resources/server
+    to: server
+  - from: .resources/ui
+    to: ui
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+mac:
+  target: dmg
+  category: public.app-category.business
+linux:
+  target: AppImage
+  category: Office
