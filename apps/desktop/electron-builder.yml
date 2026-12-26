@@ -1,5 +1,6 @@
 appId: com.unifyops.desktop
 productName: Unify Ops
+executableName: unify-ops
 directories:
   output: release
 files:
