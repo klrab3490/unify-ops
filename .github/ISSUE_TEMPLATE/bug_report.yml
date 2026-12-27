@@ -1,0 +1,50 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out API keys, database names and real customer data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Click …
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: How you run Unify Ops
+      options:
+        - Desktop app (Windows)
+        - Desktop app (Linux)
+        - Server and browser
+        - From source
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Unify Ops version
+      placeholder: e.g. 0.2.0
+  - type: input
+    id: odoo
+    attributes:
+      label: Odoo version
+      placeholder: e.g. 18.0, Odoo Online
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Server log lines or a screenshot, with sensitive values removed.
+      render: text
