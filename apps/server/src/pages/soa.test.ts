@@ -98,7 +98,8 @@ class FakeOdoo implements OdooPage {
 function fixture() {
   const today = new Date();
   const ymd = (d: Date) => d.toISOString().slice(0, 10);
-  const old = ymd(new Date(today.getTime() - 60 * 86_400_000));
+  // Mid-bucket (31–60 days), so the UTC date here vs the local date in the app can't shift it.
+  const old = ymd(new Date(today.getTime() - 45 * 86_400_000));
   return new FakeOdoo({
     "partner.outstanding": [
       { id: 10, name: "Alpha Trading", partner_id: [100, "Alpha Trading"], email: "ap@alpha.test;boss@alpha.test", is_debtor: true, original_amount: 500, outstanding_amount: 400, due_amount: 0, overdue_amount: 400, outstanding_lines: [1, 2], followup_email: true, followup_schedule: "30" },
