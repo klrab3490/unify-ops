@@ -18,7 +18,7 @@
     "dist": "pnpm build && pnpm prepare-resources && electron-builder"
   },
   "devDependencies": {
-    "@types/node": "^24",
+    "@types/node": "^26",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
