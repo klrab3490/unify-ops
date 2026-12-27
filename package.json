@@ -1,6 +1,7 @@
 {
   "name": "unify-ops",
   "private": true,
+  "license": "MIT",
   "packageManager": "pnpm@12.31.0",
   "scripts": {
     "dev": "pnpm --filter @unify-ops/ui dev",

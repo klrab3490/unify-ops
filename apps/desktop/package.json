@@ -1,6 +1,7 @@
 {
   "name": "@unify-ops/desktop",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Unify Ops desktop app",
   "main": "dist/main.cjs",
