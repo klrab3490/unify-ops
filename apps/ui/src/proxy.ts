@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createPublicKey, verify, type JsonWebKey } from "crypto";
+import { createPublicKey, verify } from "crypto";
 
 /**
  * Cloudflare Access guard.
@@ -24,7 +24,9 @@ const KEYS_TTL_MS = 10 * 60 * 1000;
 // this, so tokens with made-up `kid`s can't turn into a flood of requests to Cloudflare.
 const MIN_REFRESH_INTERVAL_MS = 30 * 1000;
 
-type Jwk = JsonWebKey & { kid?: string };
+// Taken from createPublicKey's own signature: @types/node 26 no longer exports JsonWebKey from "crypto".
+type NodeJwk = Extract<Parameters<typeof createPublicKey>[0], { format: "jwk" }>["key"];
+type Jwk = NodeJwk & { kid?: string };
 let keyCache: { keys: Jwk[]; fetchedAt: number } | null = null;
 let inFlight: Promise<Jwk[]> | null = null;
 
