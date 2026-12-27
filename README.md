@@ -1,11 +1,30 @@
+<div align="center">
+
+<img src="apps/desktop/static/icon.png" alt="Unify Ops logo" width="112" />
+
 # Unify Ops
 
-One place for the day-to-day finance work in Odoo: statements of account, customer
-balances, unmapped payments, price lists and product reports. Unify Ops connects to your
-Odoo through a built-in MCP server, keeps a temporary copy of what it fetched so pages open
-instantly, and refreshes everything each morning.
+**Day-to-day finance operations for Odoo, in one app.**
 
-It runs as a desktop app (Windows, Linux) or as a server you open in the browser.
+Statements of account, customer balances, unmapped payments, price lists and product
+reports, read live from your Odoo and kept ready to open instantly.
+
+[![CI](https://github.com/klrab3490/unify-ops/actions/workflows/ci.yml/badge.svg)](https://github.com/klrab3490/unify-ops/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/klrab3490/unify-ops?include_prereleases&sort=semver)](https://github.com/klrab3490/unify-ops/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%E2%89%A522.18-339933?logo=node.js&logoColor=white)](package.json)
+
+[Download](#download) &nbsp;|&nbsp; [Getting started](#getting-started) &nbsp;|&nbsp; [Configuration](#configuration) &nbsp;|&nbsp; [Contributing](CONTRIBUTING.md) &nbsp;|&nbsp; [Report a bug](https://github.com/klrab3490/unify-ops/issues/new/choose)
+
+</div>
+
+## Why Unify Ops
+
+Odoo holds the numbers, but chasing balances means hopping between reports, filters and
+email templates. Unify Ops puts that work on one screen: who owes what and for how long,
+which payments aren't matched yet, and which customers are paying the wrong price. It
+connects through a built-in MCP server, keeps a temporary copy of what it fetched so pages
+open instantly, and refreshes everything each morning.
 
 ## Features
 
@@ -30,6 +49,18 @@ packages/mcp-core  MCP client manager shared by the server
 Your Odoo address, database, email and API key stay on the machine running the server,
 in its data folder, readable only by that user.
 
+## Download
+
+| Platform | How to run |
+| --- | --- |
+| Windows | Installer (`.exe`) from the [latest release](https://github.com/klrab3490/unify-ops/releases) |
+| Linux | `.AppImage` from the [latest release](https://github.com/klrab3490/unify-ops/releases): `chmod +x` it, then run |
+| Any OS, in the browser | The server image `ghcr.io/klrab3490/unify-ops-server` ([Docker](#server-docker)) |
+| macOS | Not packaged yet; run [from source](#getting-started) |
+
+The installers aren't code-signed yet, so Windows shows "Windows protected your PC" on first
+launch: choose **More info → Run anyway**.
+
 ## Getting started
 
 Requirements: Node.js 22.18 or later and pnpm (the version is pinned in `package.json`).
@@ -43,16 +74,12 @@ BACKEND_URL=http://127.0.0.1:4100 pnpm dev   # UI on http://localhost:3000
 Open the UI, choose **Data sources**, and add your Odoo connection (URL, database, email and
 an API key from *Odoo → My profile → Account security*).
 
-### Desktop app
+### Desktop app from source
 
 ```sh
 pnpm build
 pnpm desktop
 ```
-
-Installers are attached to each [GitHub release](https://github.com/klrab3490/unify-ops/releases).
-They aren't code-signed yet, so the first launch shows a warning: on Windows choose
-**More info → Run anyway**.
 
 ### Server (Docker)
 
@@ -98,10 +125,12 @@ pnpm build
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
-## Security
+## Support
 
-Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+- Questions and ideas: [Discussions](https://github.com/klrab3490/unify-ops/discussions)
+- Bugs and feature requests: [Issues](https://github.com/klrab3490/unify-ops/issues/new/choose)
+- Security problems: report privately, see [SECURITY.md](SECURITY.md)
 
 ## License
 
-[MIT](LICENSE) © Rahul A B
+[MIT](LICENSE) © [Rahul A B](https://github.com/klrab3490)
