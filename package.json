@@ -1,7 +1,7 @@
 {
   "name": "unify-ops",
   "private": true,
-  "packageManager": "pnpm@12.30.1",
+  "packageManager": "pnpm@12.31.0",
   "scripts": {
     "dev": "pnpm --filter @unify-ops/ui dev",
     "build": "pnpm -r build",
