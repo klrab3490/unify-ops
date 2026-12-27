@@ -1,13 +1,27 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { McpServerConfig } from "./config.ts";
 import { withRetry, type CallKind } from "./safety.ts";
 
 export interface McpServerInfo {
   id: string;
   label: string;
-  transport: McpServerConfig["transport"];
+  transport: McpServerConfig["transport"] | "local";
+}
+
+/** An MCP server that runs inside this process (e.g. the built-in Odoo server), reached over an in-memory pair. */
+export interface LocalMcpServer {
+  connect(transport: Transport): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface LocalEntry {
+  id: string;
+  label: string;
+  create: () => LocalMcpServer;
 }
 
 export interface ToolInfo {
@@ -27,14 +41,52 @@ export class McpClientManager {
   private clients = new Map<string, Promise<Client>>();
   private tools = new Map<string, ToolInfo[]>();
 
-  private readonly servers: McpServerConfig[];
+  private servers: McpServerConfig[];
+  private locals = new Map<string, LocalEntry>();
 
   constructor(servers: McpServerConfig[]) {
-    this.servers = servers;
+    this.servers = [...servers];
+  }
+
+  has(serverId: string): boolean {
+    return this.locals.has(serverId) || this.servers.some((s) => s.id === serverId);
+  }
+
+  /**
+   * Add a server, or replace the one with the same id (e.g. the user reconnected
+   * Odoo with new credentials). An open client for the old config is closed.
+   */
+  async upsertServer(server: McpServerConfig): Promise<void> {
+    await this.disconnect(server.id);
+    this.locals.delete(server.id);
+    this.servers = [...this.servers.filter((s) => s.id !== server.id), server];
+  }
+
+  /** Add or replace an in-process server. `create` runs on each (re)connect. */
+  async upsertLocalServer(id: string, label: string, create: () => LocalMcpServer): Promise<void> {
+    await this.disconnect(id);
+    this.servers = this.servers.filter((s) => s.id !== id);
+    this.locals.set(id, { id, label, create });
+  }
+
+  async removeServer(serverId: string): Promise<void> {
+    await this.disconnect(serverId);
+    this.locals.delete(serverId);
+    this.servers = this.servers.filter((s) => s.id !== serverId);
+  }
+
+  private async disconnect(serverId: string): Promise<void> {
+    const pending = this.clients.get(serverId);
+    this.clients.delete(serverId);
+    this.tools.delete(serverId);
+    if (pending) await pending.then((c) => c.close()).catch(() => undefined);
   }
 
   list(): McpServerInfo[] {
-    return this.servers.map(({ id, label, transport }) => ({ id, label, transport }));
+    return [
+      ...this.servers.map(({ id, label, transport }) => ({ id, label, transport })),
+      ...[...this.locals.values()].map(({ id, label }) => ({ id, label, transport: "local" as const })),
+    ];
   }
 
   private config(serverId: string): McpServerConfig {
@@ -46,9 +98,17 @@ export class McpClientManager {
   private connect(serverId: string): Promise<Client> {
     const existing = this.clients.get(serverId);
     if (existing) return existing;
-    const server = this.config(serverId);
+    const local = this.locals.get(serverId);
+    const server = local ? null : this.config(serverId);
     const pending = (async () => {
       const client = new Client({ name: "unify-ops", version: "0.1.0" });
+      if (local) {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        await local.create().connect(serverSide);
+        await client.connect(clientSide);
+        return client;
+      }
+      if (!server) throw new UnknownServerError(serverId);
       const transport =
         server.transport === "stdio"
           ? new StdioClientTransport({ command: server.command, args: server.args, env: server.env })
@@ -58,7 +118,10 @@ export class McpClientManager {
       await client.connect(transport);
       return client;
     })();
-    pending.catch(() => this.clients.delete(serverId));
+    // Only forget this attempt: a reconnect may already have stored a newer one.
+    pending.catch(() => {
+      if (this.clients.get(serverId) === pending) this.clients.delete(serverId);
+    });
     this.clients.set(serverId, pending);
     return pending;
   }
