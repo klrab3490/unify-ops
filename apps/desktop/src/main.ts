@@ -43,12 +43,20 @@ function createAppWindow(url: string): BrowserWindow {
   return win;
 }
 
+interface SetupInput {
+  mode: string;
+  serverUrl?: string;
+  serverToken?: string;
+  odooBackendUrl?: string;
+  odooBackendKey?: string;
+}
+
 /** First launch: ask how to run (this computer or a dedicated server). */
 function runSetup(): Promise<DesktopSettings> {
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       width: 640,
-      height: 560,
+      height: 680,
       resizable: false,
       title: "Set up Unify Ops",
       webPreferences: {
@@ -58,8 +66,16 @@ function runSetup(): Promise<DesktopSettings> {
         nodeIntegration: false,
       },
     });
-    ipcMain.handleOnce("setup:save", async (_e, input: { mode: string; serverUrl?: string; serverToken?: string }) => {
+    ipcMain.handle("setup:save", async (_e, input: SetupInput) => {
       const settings: DesktopSettings = { mode: input.mode === "server" ? "server" : "local" };
+      if (settings.mode === "local" && input.odooBackendUrl) {
+        const odoo = new URL(String(input.odooBackendUrl));
+        if (odoo.protocol !== "http:" && odoo.protocol !== "https:") throw new Error("Use an http(s):// Odoo backend URL.");
+        settings.odooBackendUrl = odoo.origin;
+        if (input.odooBackendKey) {
+          settings.odooBackendKeyEncrypted = safeStorage.encryptString(input.odooBackendKey).toString("base64");
+        }
+      }
       if (settings.mode === "server") {
         const url = new URL(String(input.serverUrl ?? ""));
         if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
@@ -71,6 +87,7 @@ function runSetup(): Promise<DesktopSettings> {
         }
       }
       saveSettings(settings);
+      ipcMain.removeHandler("setup:save");
       resolve(settings);
       win.close();
     });
@@ -78,9 +95,8 @@ function runSetup(): Promise<DesktopSettings> {
   });
 }
 
-function serverToken(settings: DesktopSettings): string {
-  if (!settings.serverTokenEncrypted) return "";
-  return safeStorage.decryptString(Buffer.from(settings.serverTokenEncrypted, "base64"));
+function decrypt(value: string | undefined): string {
+  return value ? safeStorage.decryptString(Buffer.from(value, "base64")) : "";
 }
 
 async function boot(): Promise<void> {
@@ -100,12 +116,14 @@ async function boot(): Promise<void> {
         PORT: String(apiPort),
         UNIFY_API_TOKEN: apiToken,
         UNIFY_DATA_DIR: path.join(app.getPath("userData"), "data"),
+        UNIFY_LEGACY_ODOO_URL: settings.odooBackendUrl ?? "",
+        UNIFY_LEGACY_ODOO_API_KEY: decrypt(settings.odooBackendKeyEncrypted),
       }),
     );
     await waitForHttp(`${backendUrl}/api/health`);
   } else {
     backendUrl = settings.serverUrl!;
-    apiToken = serverToken(settings);
+    apiToken = decrypt(settings.serverTokenEncrypted);
   }
 
   // The UI server runs locally in both modes and forwards /api calls to the backend,

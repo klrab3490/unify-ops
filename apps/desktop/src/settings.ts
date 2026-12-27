@@ -10,6 +10,10 @@ export interface DesktopSettings {
   serverUrl?: string;
   /** API token for that server, encrypted with the OS keychain (safeStorage). */
   serverTokenEncrypted?: string;
+  /** Local mode: Odoo Ops Suite backend that serves the dashboard's Odoo data for now. */
+  odooBackendUrl?: string;
+  /** Its API_KEY, if set, encrypted with the OS keychain. */
+  odooBackendKeyEncrypted?: string;
 }
 
 const settingsPath = () => path.join(app.getPath("userData"), "settings.json");

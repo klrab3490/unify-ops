@@ -12,8 +12,8 @@
   label.option:has(input:checked) { border-color: #3b5bdb; box-shadow: 0 0 0 1px #3b5bdb; }
   .option strong { display: block; }
   .option span { color: #555; }
-  #server-fields { display: none; margin: 4px 0 12px; }
-  #server-fields.show { display: block; }
+  #server-fields, #local-fields { display: none; margin: 4px 0 12px; }
+  #server-fields.show, #local-fields.show { display: block; }
   input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #c8c8cc; border-radius: 8px; margin: 4px 0 10px; font: inherit; }
   button { background: #3b5bdb; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; cursor: pointer; }
   #error { color: #c92a2a; min-height: 1.5em; }
@@ -25,6 +25,10 @@
   <form id="f">
     <label class="option"><input type="radio" name="mode" value="local" checked />
       <strong>This computer</strong><span>Runs everything here. Best for a single user. Keys stay on this machine.</span></label>
+    <div id="local-fields" class="show">
+      <label>Odoo Ops backend URL<input type="text" name="odooBackendUrl" value="http://127.0.0.1:9000" /></label>
+      <label>Odoo Ops backend API key (if set)<input type="password" name="odooBackendKey" /></label>
+    </div>
     <label class="option"><input type="radio" name="mode" value="server" />
       <strong>Connect to a server</strong><span>Use a shared Unify Ops server, for teams.</span></label>
     <div id="server-fields">
@@ -36,13 +40,23 @@
   </form>
 <script>
   const f = document.getElementById("f");
-  const fields = document.getElementById("server-fields");
-  f.addEventListener("change", () => fields.classList.toggle("show", f.mode.value === "server"));
+  const serverFields = document.getElementById("server-fields");
+  const localFields = document.getElementById("local-fields");
+  f.addEventListener("change", () => {
+    serverFields.classList.toggle("show", f.mode.value === "server");
+    localFields.classList.toggle("show", f.mode.value === "local");
+  });
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     document.getElementById("error").textContent = "";
     try {
-      await window.unifySetup.save({ mode: f.mode.value, serverUrl: f.serverUrl.value.trim(), serverToken: f.serverToken.value });
+      await window.unifySetup.save({
+        mode: f.mode.value,
+        serverUrl: f.serverUrl.value.trim(),
+        serverToken: f.serverToken.value,
+        odooBackendUrl: f.odooBackendUrl.value.trim(),
+        odooBackendKey: f.odooBackendKey.value,
+      });
     } catch (err) {
       document.getElementById("error").textContent = String(err.message || err).replace(/^Error invoking remote method 'setup:save': (Error: )?/, "");
     }
