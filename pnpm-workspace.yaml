@@ -10,3 +10,10 @@ allowBuilds:
   unrs-resolver: false
 
 nodeLinker: hoisted
+
+# Patched versions for electron-builder's build-time dependencies (pnpm audit).
+# electron-builder 26.18.0 still pins the vulnerable ranges. Remove once it updates.
+overrides:
+  tar@<8.0.2: 8.1.8
+  semver@>=7.0.0 <7.8.6: 7.8.6
+  minimatch@>=9.0.0 <11.0.8: 11.0.13
