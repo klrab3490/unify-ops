@@ -2,6 +2,19 @@
   "name": "unify-ops",
   "private": true,
   "license": "MIT",
+  "author": {
+    "name": "Rahul A B",
+    "email": "84865387+klrab3490@users.noreply.github.com",
+    "url": "https://github.com/klrab3490"
+  },
+  "homepage": "https://github.com/klrab3490/unify-ops#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/klrab3490/unify-ops.git"
+  },
+  "bugs": {
+    "url": "https://github.com/klrab3490/unify-ops/issues"
+  },
   "packageManager": "pnpm@12.31.0",
   "scripts": {
     "dev": "pnpm --filter @unify-ops/ui dev",

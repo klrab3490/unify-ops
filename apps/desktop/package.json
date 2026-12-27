@@ -2,6 +2,11 @@
   "name": "@unify-ops/desktop",
   "version": "0.1.0",
   "license": "MIT",
+  "author": {
+    "name": "Rahul A B",
+    "email": "84865387+klrab3490@users.noreply.github.com",
+    "url": "https://github.com/klrab3490"
+  },
   "private": true,
   "description": "Unify Ops desktop app",
   "main": "dist/main.cjs",
