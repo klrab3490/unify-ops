@@ -1,4 +1,5 @@
 import { buildApp } from "./app.ts";
+import { startDailyRefresh } from "./daily-refresh.ts";
 import { loadSettings } from "./settings.ts";
 
 const settings = loadSettings();
@@ -18,3 +19,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 await app.listen({ host: settings.host, port: settings.port });
+
+// Re-fetch every tab's data from Odoo each morning (UNIFY_DAILY_REFRESH, default 08:00).
+startDailyRefresh(app, { at: settings.dailyRefresh, dataDir: settings.dataDir, apiToken: settings.apiToken });

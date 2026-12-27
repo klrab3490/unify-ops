@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { McpClientManager } from "@unify-ops/mcp-core";
@@ -5,7 +8,7 @@ import { buildApp } from "./app.ts";
 import type { Settings } from "./settings.ts";
 
 function settings(overrides: Partial<Settings> = {}): Settings {
-  return { host: "127.0.0.1", port: 0, corsOrigins: [], dataDir: ".", config: { mcpServers: [] }, ...overrides };
+  return { host: "127.0.0.1", port: 0, corsOrigins: [], dataDir: mkdtempSync(path.join(tmpdir(), "unify-test-")), config: { mcpServers: [] }, ...overrides };
 }
 
 test("health is public and reports the version", async () => {

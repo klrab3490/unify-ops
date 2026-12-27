@@ -2,6 +2,12 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { timingSafeEqual } from "node:crypto";
 import { McpClientManager, UnknownServerError, UnknownToolError } from "@unify-ops/mcp-core";
+import { LEGACY_SCOPE, registerLegacyOdoo } from "./legacy.ts";
+import { TempStore } from "./cache.ts";
+import { mcpServerId, registerSources, type testSource } from "./sources.ts";
+import { registerSessions } from "./session.ts";
+import { registerPages } from "./pages/index.ts";
+import { makePageDeps, type OdooPage } from "./pages/odoo.ts";
 import type { Settings } from "./settings.ts";
 
 export const VERSION = "0.1.0";
@@ -13,7 +19,23 @@ function tokenMatches(expected: string, header: string | undefined): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export async function buildApp(settings: Settings, manager = new McpClientManager(settings.config.mcpServers)): Promise<FastifyInstance> {
+export interface AppOverrides {
+  /** Replaces the live connection test (tests only). */
+  testSource?: typeof testSource;
+  /** Replaces the Odoo the ported pages talk to (tests only). */
+  pageOdoo?: (serverId: string) => OdooPage;
+}
+
+/** MCP servers that belong to a data source (added in Data sources), as opposed to config.json servers. */
+function isSourceServer(serverId: string): boolean {
+  return serverId.startsWith(mcpServerId(""));
+}
+
+export async function buildApp(
+  settings: Settings,
+  manager = new McpClientManager(settings.config.mcpServers),
+  overrides: AppOverrides = {},
+): Promise<FastifyInstance> {
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" } });
 
   if (settings.corsOrigins.length) {
@@ -42,6 +64,8 @@ export async function buildApp(settings: Settings, manager = new McpClientManage
 
   app.get("/api/health", async () => ({ status: "ok", version: VERSION }));
 
+  await registerSessions(app, { legacyUrl: settings.legacyOdoo?.url, legacyApiKey: settings.legacyOdoo?.apiKey, dataDir: settings.dataDir });
+
   app.get("/api/connections", async () => ({ connections: manager.list() }));
 
   app.get<{ Params: { id: string } }>("/api/connections/:id/tools", async (req) => ({
@@ -59,8 +83,42 @@ export async function buildApp(settings: Settings, manager = new McpClientManage
         },
       },
     },
-    async (req) => manager.callTool(req.params.id, req.params.tool, req.body?.arguments ?? {}),
+    async (req, reply) => {
+      const tools = await manager.listTools(req.params.id);
+      const tool = tools.find((t) => t.name === req.params.tool);
+      if (tool && !tool.readOnly) {
+        // Data sources (the built-in Odoo server, Zoho…) change data only through the pages,
+        // which check what is allowed and keep the stored copies in step.
+        if (isSourceServer(req.params.id)) {
+          return reply.code(403).send({ error: `"${tool.name}" changes data. Use the page for that change instead.` });
+        }
+        const result = await manager.callTool(req.params.id, req.params.tool, req.body?.arguments ?? {});
+        await pageStore.clearPages(sources.activeOdoo()?.id ?? null);
+        return result;
+      }
+      return manager.callTool(req.params.id, req.params.tool, req.body?.arguments ?? {});
+    },
   );
+
+  // One temporary store for the whole server, so clearing a source clears every copy.
+  const pageStore = new TempStore(settings.dataDir);
+  const sources = await registerSources(app, { manager, dataDir: settings.dataDir, test: overrides.testSource, store: pageStore });
+
+  // Pages ported onto the built-in Odoo MCP server; their routes win over the legacy pass-through.
+  await registerPages(app, makePageDeps({ manager, sources, store: pageStore, dataDir: settings.dataDir, odoo: overrides.pageOdoo }));
+  // "Refresh balances": drop every stored page copy so all pages read live next.
+  app.delete("/api/stored-data", async () => {
+    const s = sources.activeOdoo();
+    if (s) await pageStore.clearSource(s.id); // summary and company too, not only the page copies
+    else await pageStore.clear(LEGACY_SCOPE);
+    return { cleared: true };
+  });
+  await registerLegacyOdoo(app, {
+    url: settings.legacyOdoo?.url,
+    apiKey: settings.legacyOdoo?.apiKey,
+    store: pageStore,
+    invalidate: () => pageStore.clearPages(sources.activeOdoo()?.id ?? null),
+  });
 
   return app;
 }

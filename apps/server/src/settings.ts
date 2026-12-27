@@ -7,10 +7,17 @@ export interface Settings {
   port: number;
   /** When set, every /api request except /api/health must send `Authorization: Bearer <token>`. */
   apiToken?: string;
+  /** Daily auto-fetch time, server local time ("HH:MM"), or "off". Set TZ for the time zone. Default 08:00. */
+  dailyRefresh?: string;
   /** Allowed browser origins (the UI). Empty means same-origin only. */
   corsOrigins: string[];
   dataDir: string;
   config: ServerConfig;
+  /**
+   * Odoo Ops Suite backend (Python) that serves the dashboard's /api/v1 routes until
+   * those move to the Odoo MCP server.
+   */
+  legacyOdoo?: { url: string; apiKey?: string };
 }
 
 export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
@@ -22,8 +29,12 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     host: env.HOST ?? "127.0.0.1",
     port: Number(env.PORT ?? 4100),
     apiToken: env.UNIFY_API_TOKEN || undefined,
+    dailyRefresh: env.UNIFY_DAILY_REFRESH ?? "08:00",
     corsOrigins: (env.UNIFY_CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     dataDir,
     config: parseServerConfig(raw),
+    legacyOdoo: env.UNIFY_LEGACY_ODOO_URL
+      ? { url: env.UNIFY_LEGACY_ODOO_URL, apiKey: env.UNIFY_LEGACY_ODOO_API_KEY || undefined }
+      : undefined,
   };
 }
