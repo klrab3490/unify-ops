@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   CheckCircle2,
   AlertTriangle,
@@ -73,6 +73,12 @@ export function PriceComparisonView({
   const [statusFilter, setStatusFilter] = useState<"all" | "discrepancies" | "match" | "not_in_pricelist">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
+  // Parents pass inline callbacks; read the latest one without refetching on every render.
+  const onAuditLoadedRef = useRef(onAuditLoaded);
+  useEffect(() => {
+    onAuditLoadedRef.current = onAuditLoaded;
+  }, [onAuditLoaded]);
+
   const handleRefresh = () => {
     setIsLoading(true);
     setError(null);
@@ -98,7 +104,7 @@ export function PriceComparisonView({
           setData(res);
           setError(null);
           setIsLoading(false);
-          onAuditLoaded?.(res.summary);
+          onAuditLoadedRef.current?.(res.summary);
         }
       })
       .catch((err: unknown) => {
