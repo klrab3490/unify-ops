@@ -1,6 +1,10 @@
 appId: com.unifyops.desktop
 productName: Unify Ops
 executableName: unify-ops
+# The app has no native dependencies (main is bundled by esbuild), so skip
+# @electron/rebuild. Its node-gyp can't use the patched tar 8 that
+# pnpm-workspace.yaml forces; revisit both if a native module is added.
+npmRebuild: false
 directories:
   output: release
 files:
