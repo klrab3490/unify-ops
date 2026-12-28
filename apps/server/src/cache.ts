@@ -128,6 +128,36 @@ export class TempStore {
     if (sourceId) await this.clear(PAGES_SCOPE(sourceId));
   }
 
+  /**
+   * Drops copies stored before `before` (ISO time). After a full refresh this removes
+   * the copies it didn't re-fetch (a customer's statement, a search), so they read live
+   * next instead of showing data older than everything around them.
+   */
+  async pruneOlderThan(scope: string, before: string): Promise<number> {
+    const dir = path.dirname(this.file(scope, "x"));
+    const prefix = `${scope}\u0000`;
+    for (const [k, v] of [...this.memory]) if (k.startsWith(prefix) && v.fetched_at < before) this.memory.delete(k);
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return 0;
+    }
+    let dropped = 0;
+    for (const name of names) {
+      const file = path.join(dir, name);
+      try {
+        const { fetched_at } = JSON.parse(await readFile(file, "utf8")) as Stored<unknown>;
+        if (fetched_at >= before) continue;
+      } catch {
+        // unreadable: drop it
+      }
+      await rm(file, { force: true });
+      dropped++;
+    }
+    return dropped;
+  }
+
   async scopes(): Promise<string[]> {
     try {
       return await readdir(this.dir);

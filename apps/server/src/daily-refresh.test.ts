@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Fastify from "fastify";
-import { INTERNAL_HEADER, SOURCE_HEADER, lastSlot, nextSlot, parseTime, refreshSourceOf, runSucceeded, shouldRun, startDailyRefresh } from "./daily-refresh.ts";
+import { INTERNAL_HEADER, SOURCE_HEADER, createWarmer, lastSlot, nextSlot, parseTime, refreshSourceOf, runSucceeded, shouldRun, startDailyRefresh } from "./daily-refresh.ts";
 
 test("parses HH:MM and treats anything else as off", () => {
   assert.deepEqual(parseTime("08:00"), { h: 8, m: 0 });
@@ -97,5 +97,41 @@ test("catches up after a restart: refreshes every tab's data and records the run
     handle.stop();
     await app.close();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Refresh fetches every tab together, reports progress and joins a run already going", async () => {
+  const app = Fastify();
+  let inFlight = 0;
+  let peak = 0;
+  const seen: string[] = [];
+  app.get("/api/sources", async () => ({ active_id: "s1", sources: [{ id: "s1", kind: "odoo" }] }));
+  app.get("/api/v1/emails/audit-outstanding", async () => ({ not_sent_customers: [{ outstanding_id: 5 }] }));
+  app.get("/api/v1/pricelists", async () => [{ id: 43 }, { id: 44 }]);
+  app.get("/*", async (req) => {
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    await new Promise((r) => setTimeout(r, 5));
+    inFlight--;
+    seen.push(`${req.url.split("?")[0]} ${refreshSourceOf(req)}`);
+    return {};
+  });
+  const warmer = createWarmer(app);
+  try {
+    const a = warmer.run("manual", { concurrency: 4, retryDelayMs: 1 });
+    const b = warmer.run("scheduled", { concurrency: 1 });
+    assert.equal(warmer.status().running, true);
+    const [ra, rb] = await Promise.all([a, b]);
+    assert.equal(ra, rb, "the second caller joins the first run");
+    assert.ok(peak > 1 && peak <= 4, `ran up to 4 at once (peak ${peak})`);
+    const st = warmer.status();
+    assert.equal(st.running, false);
+    assert.equal(st.done, st.total);
+    assert.equal(st.failed.length, 0);
+    assert.ok(seen.includes("/api/v1/emails/monthly-pending/5 manual"), "per-company breakdowns too, fetched as manual");
+    assert.ok(seen.includes("/api/v1/pricelists/currencies/options manual"), "option lists the tabs load on open");
+    assert.ok(seen.includes("/api/v1/pricelists/43 manual") && seen.includes("/api/v1/pricelists/44 manual"), "each price list's detail");
+  } finally {
+    await app.close();
   }
 });

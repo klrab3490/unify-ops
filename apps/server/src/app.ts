@@ -3,12 +3,20 @@ import cors from "@fastify/cors";
 import { timingSafeEqual } from "node:crypto";
 import { McpClientManager, UnknownServerError, UnknownToolError } from "@unify-ops/mcp-core";
 import { LEGACY_SCOPE, registerLegacyOdoo } from "./legacy.ts";
-import { TempStore } from "./cache.ts";
+import { PAGES_SCOPE, TempStore } from "./cache.ts";
 import { mcpServerId, registerSources, type testSource } from "./sources.ts";
 import { registerSessions } from "./session.ts";
 import { registerPages } from "./pages/index.ts";
 import { makePageDeps, type OdooPage } from "./pages/odoo.ts";
 import type { Settings } from "./settings.ts";
+import { createWarmer, type Warmer } from "./daily-refresh.ts";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    /** Fetches every tab's data into temporary storage (Refresh button and the daily auto-fetch). */
+    warmer: Warmer;
+  }
+}
 
 export const VERSION = "0.1.0";
 
@@ -113,6 +121,25 @@ export async function buildApp(
     else await pageStore.clear(LEGACY_SCOPE);
     return { cleared: true };
   });
+  // "Refresh": fetch every tab's data together and replace the stored copies. Pages keep
+  // showing the previous copy until the new one lands, then read it from storage.
+  const warmer = createWarmer(app, { apiToken: settings.apiToken });
+  app.decorate("warmer", warmer);
+  app.post("/api/stored-data/refresh", async (_req, reply) => {
+    const s = sources.activeOdoo();
+    if (!s) return reply.code(409).send({ detail: "Connect an Odoo data source to fetch all data." });
+    if (!warmer.status().running) {
+      void warmer.run("manual", { concurrency: 4, retryDelayMs: 2_000 }).then(async (r) => {
+        // Only after a complete run, so a failed fetch never leaves a page with nothing.
+        if (!r.attempted || r.failed.length) return;
+        const before = new Date(r.started).toISOString();
+        await pageStore.pruneOlderThan(PAGES_SCOPE(s.id), before);
+        await pageStore.pruneOlderThan(s.id, before);
+      });
+    }
+    return reply.code(202).send(warmer.status());
+  });
+  app.get("/api/stored-data/refresh", async () => warmer.status());
   await registerLegacyOdoo(app, {
     url: settings.legacyOdoo?.url,
     apiKey: settings.legacyOdoo?.apiKey,
