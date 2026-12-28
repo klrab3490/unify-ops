@@ -1125,7 +1125,7 @@ export async function registerSoaPages(app: FastifyInstance, deps: PageDeps): Pr
 
   app.post("/api/v1/emails/send-customized-statement", handle(async (ctx, req) => {
     const body = b(req);
-    return send(ctx, {
+    const r = await send(ctx, {
       outstanding_id: intParam(String(body.outstanding_id ?? ""), "outstanding_id"),
       reminder_level: typeof body.reminder_level === "string" ? body.reminder_level : "standard",
       custom_subject: (body.custom_subject as string) || null,
@@ -1135,6 +1135,8 @@ export async function registerSoaPages(app: FastifyInstance, deps: PageDeps): Pr
       cc_emails: body.cc_emails,
       bypass_skip: body.bypass_skip === true,
     });
+    req.log.info({ detail: `${r.customer_name} (account #${r.outstanding_id ?? "?"}, mail #${r.mail_id})` }, "Statement sent");
+    return r;
   }));
 
   app.put("/api/v1/emails/:id/emails", handle(async ({ odoo, store }, req) => {

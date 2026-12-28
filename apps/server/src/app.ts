@@ -9,6 +9,7 @@ import { registerSessions } from "./session.ts";
 import { registerPages } from "./pages/index.ts";
 import { makePageDeps, type OdooPage } from "./pages/odoo.ts";
 import type { Settings } from "./settings.ts";
+import { LogBuffer, type LogLevel } from "./logs.ts";
 import { createWarmer, type Warmer } from "./daily-refresh.ts";
 
 declare module "fastify" {
@@ -44,7 +45,39 @@ export async function buildApp(
   manager = new McpClientManager(settings.config.mcpServers),
   overrides: AppOverrides = {},
 ): Promise<FastifyInstance> {
-  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" } });
+  // Every log line also goes to an in-memory buffer the app can show (GET /api/logs).
+  const logs = new LogBuffer();
+  const app = Fastify({
+    logger: {
+      level: process.env.LOG_LEVEL ?? "info",
+      stream: {
+        write(line: string) {
+          process.stdout.write(line);
+          logs.add(line);
+        },
+      },
+    },
+  });
+
+  // A failed request is logged with the reason it gave, so it shows up under Logs.
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (reply.statusCode >= 400 && !req.url.startsWith("/api/logs")) {
+      let detail: unknown;
+      if (typeof payload === "string") {
+        try {
+          const body = JSON.parse(payload) as Record<string, unknown>;
+          detail = body.detail ?? body.error ?? body.message;
+        } catch {
+          // not JSON
+        }
+      }
+      req.log[reply.statusCode >= 500 ? "error" : "warn"](
+        { method: req.method, url: req.url.split("?")[0], status: reply.statusCode, ...(typeof detail === "string" ? { detail } : {}) },
+        "Request failed",
+      );
+    }
+    return payload;
+  });
 
   if (settings.corsOrigins.length) {
     await app.register(cors, { origin: settings.corsOrigins });
@@ -71,6 +104,12 @@ export async function buildApp(
   app.addHook("onClose", async () => manager.close());
 
   app.get("/api/health", async () => ({ status: "ok", version: VERSION }));
+
+  app.get<{ Querystring: { level?: string; limit?: string } }>("/api/logs", async (req) => {
+    const level = (["debug", "info", "warn", "error"] as const).find((l) => l === req.query.level) as LogLevel | undefined;
+    const limit = Math.min(Math.max(Number(req.query.limit) || 300, 1), 1000);
+    return { entries: logs.list({ minLevel: level ?? "info", limit }) };
+  });
 
   await registerSessions(app, { legacyUrl: settings.legacyOdoo?.url, legacyApiKey: settings.legacyOdoo?.apiKey, dataDir: settings.dataDir });
 

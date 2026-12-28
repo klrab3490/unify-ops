@@ -22,6 +22,7 @@ import { SetupUserPublic } from "@/types/setup";
 import { REMINDER_TEMPLATES } from "@/lib/templates";
 import {
   fetchAuditData,
+  ApiError,
   flushOutgoingMailQueue,
   retryFailedEmails,
   sendCustomizedStatement,
@@ -39,6 +40,7 @@ import {
 import { SoaEmailSettingsDialog } from "@/components/SoaEmailSettingsDialog";
 import { PartnerTypeMappingDialog } from "@/components/PartnerTypeMappingDialog";
 import { CustomersView } from "@/components/CustomersView";
+import { LogsDialog } from "@/components/LogsDialog";
 import {
   Send,
   CalendarRange,
@@ -191,6 +193,7 @@ export default function DashboardPage() {
 
   // Refresh fetches every tab's data together on the server. Tabs keep showing the stored
   // copy meanwhile; when it finishes, dataVersion remounts them so they read the new copy.
+  const [logsOpen, setLogsOpen] = useState(false);
   const [fetchAll, setFetchAll] = useState<FetchAllStatus | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
   const followFetchAll = useCallback(
@@ -373,6 +376,7 @@ export default function DashboardPage() {
 
     let successCount = 0;
     let failCount = 0;
+    const reasons = new Map<string, number>();
     const ids = Array.from(selectedIds);
 
     for (let i = 0; i < ids.length; i++) {
@@ -392,6 +396,14 @@ export default function DashboardPage() {
       } catch (e) {
         console.error(`Failed to send SOA for account #${id}`, e);
         failCount++;
+        const reason = e instanceof Error ? e.message : String(e);
+        reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+        // A setup problem (no template chosen) fails every send the same way: stop instead of repeating it.
+        if (e instanceof ApiError && e.status === 409 && /template/i.test(reason) && successCount === 0) {
+          failCount += ids.length - i - 1;
+          reasons.set(reason, (reasons.get(reason) ?? 0) + ids.length - i - 1);
+          break;
+        }
       }
     }
 
@@ -402,8 +414,9 @@ export default function DashboardPage() {
     if (failCount === 0) {
       addToast(`Sent ${successCount} statement${successCount === 1 ? "" : "s"}.`, "success");
     } else {
+      const why = [...reasons].slice(0, 2).map(([r, n]) => (reasons.size > 1 || n > 1 ? `${r} (${n})` : r)).join(" ");
       addToast(
-        `Dispatched: ${successCount} succeeded, ${failCount} failed.`,
+        `${successCount} sent, ${failCount} failed. ${why}${reasons.size > 2 ? " More under Logs." : ""}`,
         successCount > 0 ? "info" : "error"
       );
     }
@@ -557,6 +570,7 @@ export default function DashboardPage() {
     <div className="min-h-dvh">
       <Navbar
         onRefresh={() => void refreshEverything()}
+        onOpenLogs={() => setLogsOpen(true)}
         refreshLabel={fetchAll ? (fetchAll.total ? `Fetching ${Math.min(fetchAll.done, fetchAll.total)} of ${fetchAll.total}…` : "Fetching…") : null}
         onFlushQueue={handleFlushQueue}
         onRetryFailed={handleRetryFailed}
@@ -1470,6 +1484,7 @@ export default function DashboardPage() {
 
       <PartnerTypeMappingDialog open={showTypeMapping} onClose={() => setShowTypeMapping(false)} onSaved={() => loadData(true)} />
 
+      <LogsDialog open={logsOpen} onClose={() => setLogsOpen(false)} />
       <SoaEmailSettingsDialog open={showSoaSettings} onClose={() => setShowSoaSettings(false)} onSaved={setSoaSettings} />
 
       <EmailPreviewModal
