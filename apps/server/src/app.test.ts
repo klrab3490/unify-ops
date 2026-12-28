@@ -44,3 +44,15 @@ test("fetch-all needs an Odoo source and reports idle status", async () => {
   assert.equal(status.json().running, false);
   await app.close();
 });
+
+test("a failed request shows under Logs with the reason it gave", async () => {
+  const app = await buildApp(settings());
+  await app.inject({ method: "POST", url: "/api/stored-data/refresh" });
+  const res = await app.inject({ method: "GET", url: "/api/logs?level=warn" });
+  assert.equal(res.statusCode, 200);
+  const hit = res.json().entries.find((e: { url?: string }) => e.url === "/api/stored-data/refresh");
+  assert.ok(hit, "the 409 was logged");
+  assert.equal(hit.status, 409);
+  assert.match(hit.detail, /Connect an Odoo data source/);
+  await app.close();
+});

@@ -914,3 +914,20 @@ export async function downloadClientExport(kind: ClientExportKind): Promise<void
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+// ─── Logs: recent server activity and failures, with the reason each one gave ───
+
+export interface LogEntry {
+  time: string;
+  level: "debug" | "info" | "warn" | "error";
+  msg: string;
+  method?: string;
+  url?: string;
+  status?: number;
+  detail?: string;
+}
+
+export async function fetchLogs(level: "info" | "warn" = "warn", limit = 300): Promise<LogEntry[]> {
+  const res = await fetch(`${API_BASE}/api/logs?level=${level}&limit=${limit}`, { cache: "no-store" });
+  return (await handleResponse<{ entries: LogEntry[] }>(res)).entries;
+}
