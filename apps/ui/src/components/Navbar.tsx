@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { RefreshCw, Send, RotateCcw, Database, LogOut, ScrollText } from "lucide-react";
+import { RefreshCw, Send, RotateCcw, Database, LogOut } from "lucide-react";
 import { fetchSourceCompany } from "@/lib/api";
 import { useDataSources } from "@/lib/data-sources";
 import { SetupUserPublic } from "@/types/setup";
@@ -11,7 +11,6 @@ import { KINDS } from "./DataSourcesDialog";
 
 interface NavbarProps {
   onRefresh: () => void;
-  onOpenLogs: () => void;
   onFlushQueue: () => void;
   onRetryFailed: () => void;
   signedInUser?: SetupUserPublic | null;
@@ -26,7 +25,6 @@ interface NavbarProps {
 
 export function Navbar({
   onRefresh,
-  onOpenLogs,
   onFlushQueue,
   onRetryFailed,
   signedInUser,
@@ -135,11 +133,6 @@ export function Navbar({
               </span>
             </Button>
           )}
-
-          <Button type="button" variant="ghost" onClick={onOpenLogs} title="Recent activity and failures, with the reason for each">
-            <ScrollText className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Logs</span>
-          </Button>
 
           <Button
             type="button"
