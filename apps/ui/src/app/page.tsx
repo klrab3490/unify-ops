@@ -394,7 +394,8 @@ export default function DashboardPage() {
         });
         successCount++;
       } catch (e) {
-        console.error(`Failed to send SOA for account #${id}`, e);
+        // Shown in the toast and under Logs; a warning, so the dev overlay doesn't treat it as a crash.
+        console.warn(`Failed to send SOA for account #${id}`, e);
         failCount++;
         const reason = e instanceof Error ? e.message : String(e);
         reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
