@@ -230,12 +230,33 @@ test("skip-soa turns off Odoo's flag, persists locally, and drops stored pages",
   }
 });
 
-test("sends refuse until an SOA template is chosen; settings only accept statement templates", async () => {
+test("with no Odoo template chosen, the tone picked on the page is sent in Unify Ops' own wording", async () => {
   const t = await setup();
   try {
-    const refused = await t.app.inject({ method: "POST", url: "/api/v1/emails/send-customized-statement", payload: { outstanding_id: 10, reminder_level: "standard" } });
-    assert.equal(refused.statusCode, 409);
-    assert.match(refused.json().detail, /Choose the SOA email template/);
+    const pre = (await t.app.inject({ url: "/api/soa/preview?outstanding_id=10&reminder_level=urgent_payment" })).json();
+    assert.equal(pre.template.builtin, true);
+    assert.match(pre.subject, /Urgent Payment Reminder/);
+    assert.match(pre.subject, /Statement of Account/, "the audit recognises statement emails by subject");
+    assert.match(pre.body_html, /URGENT REMINDER/);
+
+    const res = await t.app.inject({ method: "POST", url: "/api/v1/emails/send-customized-statement", payload: { outstanding_id: 10, reminder_level: "urgent_payment" } });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().rendered_by, "unify-ops");
+    assert.equal(t.odoo.calls.some((c) => c.op === "sendTemplate"), false, "no Odoo template involved");
+    const sent = t.odoo.calls.find((c) => c.op === "sendEmail")!.args as Parameters<OdooPage["sendEmail"]>[0];
+    assert.match(sent.subject, /^Urgent Payment Reminder – Overdue Invoices – Statement of Account$/);
+    assert.ok(sent.email_to, "goes to the customer's own address");
+    assert.equal(sent.attachments?.length, 1, "statement PDF attached");
+    const link = t.odoo.calls.find((c) => c.op === "update" && c.model === "mail.mail")!;
+    assert.deepEqual(link.values, { model: "partner.outstanding", res_id: 10 }, "linked to the account so the audit counts it as sent");
+  } finally {
+    await t.close();
+  }
+});
+
+test("settings only accept statement templates", async () => {
+  const t = await setup();
+  try {
 
     const templates = (await t.app.inject({ url: "/api/soa/templates" })).json();
     assert.deepEqual(templates.templates.map((x: Rec) => x.id).sort(), [25, 35], "account.move templates are left out by default");
