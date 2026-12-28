@@ -31,6 +31,7 @@ import {
   fetchSession,
   refreshAllStoredData,
   startFetchAll,
+  fetchLogs,
   fetchFetchAllStatus,
   type FetchAllStatus,
   signOut,
@@ -40,7 +41,7 @@ import {
 import { SoaEmailSettingsDialog } from "@/components/SoaEmailSettingsDialog";
 import { PartnerTypeMappingDialog } from "@/components/PartnerTypeMappingDialog";
 import { CustomersView } from "@/components/CustomersView";
-import { LogsDialog } from "@/components/LogsDialog";
+import { LogsView } from "@/components/LogsView";
 import {
   Send,
   CalendarRange,
@@ -62,6 +63,7 @@ import {
   Settings2,
   ArrowLeftRight,
   Users,
+  ScrollText,
 } from "lucide-react";
 import { parseEmailList } from "@/lib/email-utils";
 import { formatAmount } from "@/lib/format";
@@ -109,7 +111,7 @@ export default function DashboardPage() {
 
   // Active Main Tab
   const [activeTab, setActiveTab] = useState<
-    "summary" | "dispatcher" | "monthly" | "audit" | "company" | "pricelists" | "unmapped_payments" | "product_report" | "customers"
+    "summary" | "dispatcher" | "monthly" | "audit" | "company" | "pricelists" | "unmapped_payments" | "product_report" | "customers" | "logs"
   >("summary");
 
   // Template and Customization
@@ -193,7 +195,23 @@ export default function DashboardPage() {
 
   // Refresh fetches every tab's data together on the server. Tabs keep showing the stored
   // copy meanwhile; when it finishes, dataVersion remounts them so they read the new copy.
-  const [logsOpen, setLogsOpen] = useState(false);
+  // Errors since the app started, for the red dot on the Logs tab.
+  const [logErrors, setLogErrors] = useState(0);
+  useEffect(() => {
+    if (!canLoad) return;
+    let ignore = false;
+    const check = () =>
+      fetchLogs("warn", 1000)
+        .then((list) => !ignore && setLogErrors(list.length))
+        .catch(() => undefined);
+    void check();
+    const timer = setInterval(check, 15_000);
+    return () => {
+      ignore = true;
+      clearInterval(timer);
+    };
+  }, [canLoad]);
+
   const [fetchAll, setFetchAll] = useState<FetchAllStatus | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
   const followFetchAll = useCallback(
@@ -394,7 +412,8 @@ export default function DashboardPage() {
         });
         successCount++;
       } catch (e) {
-        console.error(`Failed to send SOA for account #${id}`, e);
+        // Shown in the toast and under Logs; a warning, so the dev overlay doesn't treat it as a crash.
+        console.warn(`Failed to send SOA for account #${id}`, e);
         failCount++;
         const reason = e instanceof Error ? e.message : String(e);
         reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
@@ -502,6 +521,7 @@ export default function DashboardPage() {
     { id: "pricelists" as const, label: "Price lists", Icon: Tag },
     { id: "customers" as const, label: "Customers", Icon: Users },
     { id: "company" as const, label: "Company data", Icon: Building2 },
+    { id: "logs" as const, label: "Logs", Icon: ScrollText, dot: logErrors > 0 ? "bg-rose-500" : undefined },
   ];
 
   const showDispatchBar = activeTab === "dispatcher" && (selectedIds.size > 0 || isSending);
@@ -570,7 +590,6 @@ export default function DashboardPage() {
     <div className="min-h-dvh">
       <Navbar
         onRefresh={() => void refreshEverything()}
-        onOpenLogs={() => setLogsOpen(true)}
         refreshLabel={fetchAll ? (fetchAll.total ? `Fetching ${Math.min(fetchAll.done, fetchAll.total)} of ${fetchAll.total}…` : "Fetching…") : null}
         onFlushQueue={handleFlushQueue}
         onRetryFailed={handleRetryFailed}
@@ -604,6 +623,8 @@ export default function DashboardPage() {
                   ? "Product report"
                   : activeTab === "customers"
                   ? "Customers"
+                  : activeTab === "logs"
+                  ? "Logs"
                   : "Statements of account"}
               </h1>
               <p className="mt-1 text-[13.5px] text-slate-500">
@@ -619,6 +640,8 @@ export default function DashboardPage() {
                   ? "Track how many units of a product were purchased, sold, and how many times the product line was used"
                   : activeTab === "customers"
                   ? "Every company in your Odoo contacts, ready to export"
+                  : activeTab === "logs"
+                  ? "Errors and activity from the server, with the reason each failure gave"
                   : auditData?.period_label ? (
                   <>
                     Statement cycle: <span className="text-slate-700 font-medium">{auditData.period_label}</span>
@@ -762,12 +785,12 @@ export default function DashboardPage() {
         {activeTab === "dispatcher" && (
           <div className="space-y-4 animate-fade-up">
             {soaSettings && !soaSettings.ready && (
-              <div role="status" className="flex items-center justify-between gap-3 rounded-xl bg-amber-50 ring-1 ring-amber-600/20 px-4 py-3">
-                <p className="text-[13px] text-amber-900">
-                  Choose which Odoo email template statements use before sending.
+              <div role="status" className="flex items-center justify-between gap-3 rounded-xl bg-sky-50 ring-1 ring-sky-600/15 px-4 py-3">
+                <p className="text-[13px] text-sky-950">
+                  Statements are written in the wording of the tone you pick below, with the statement PDF attached. To send one of your Odoo email templates instead, choose it in settings.
                 </p>
                 <Button type="button" onClick={() => setShowSoaSettings(true)} variant="outline" className="py-1.5 shrink-0">
-                  Choose template
+                  Use an Odoo template
                 </Button>
               </div>
             )}
@@ -1350,6 +1373,13 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* LOGS: activity and errors, with the reason each failure gave */}
+        {activeTab === "logs" && (
+          <div className="animate-fade-up">
+            <LogsView key={dataVersion} />
+          </div>
+        )}
+
         {/* TAB 7: PRODUCT REPORT */}
         {activeTab === "product_report" && (
           <div className="animate-fade-up">
@@ -1451,7 +1481,12 @@ export default function DashboardPage() {
             <dd className="flex items-center gap-1.5 font-medium text-slate-900 text-right">
               <span className={`w-2 h-2 rounded-full ${TEMPLATE_SEVERITY[selectedTemplate]}`} />
               {selectedTemplateInfo.name}
-              <span className="font-mono text-[11.5px] text-slate-400">#{selectedTemplateInfo.template_id}</span>
+              <span className="text-[11.5px] font-normal text-slate-500">
+                {(() => {
+                  const mapped = soaSettings?.level_templates[selectedTemplate] ?? soaSettings?.template;
+                  return mapped ? `Odoo template #${mapped.id}` : "Unify Ops wording";
+                })()}
+              </span>
             </dd>
           </div>
           <div className="flex justify-between gap-4">
@@ -1484,7 +1519,6 @@ export default function DashboardPage() {
 
       <PartnerTypeMappingDialog open={showTypeMapping} onClose={() => setShowTypeMapping(false)} onSaved={() => loadData(true)} />
 
-      <LogsDialog open={logsOpen} onClose={() => setLogsOpen(false)} />
       <SoaEmailSettingsDialog open={showSoaSettings} onClose={() => setShowSoaSettings(false)} onSaved={setSoaSettings} />
 
       <EmailPreviewModal

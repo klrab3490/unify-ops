@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Copy, RefreshCw, ScrollText } from "lucide-react";
-import { Dialog } from "@/components/Dialog";
+import { Copy, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchLogs, type LogEntry } from "@/lib/api";
 
@@ -19,8 +18,8 @@ function line(e: LogEntry): string {
   return `${e.time} ${e.level.toUpperCase()} ${e.msg}${where}${e.detail ? ` — ${e.detail}` : ""}`;
 }
 
-/** Recent server activity since the app started: failed requests with their reason, sends, data refreshes. */
-export function LogsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** The Logs tab: recent server activity since the app started (failed requests with their reason, sends, data refreshes). */
+export function LogsView() {
   const [level, setLevel] = useState<"warn" | "info">("warn");
   const [entries, setEntries] = useState<LogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +34,6 @@ export function LogsDialog({ open, onClose }: { open: boolean; onClose: () => vo
   }, []);
 
   useEffect(() => {
-    if (!open) return;
     let ignore = false;
     fetchLogs(level)
       .then((list) => {
@@ -52,7 +50,7 @@ export function LogsDialog({ open, onClose }: { open: boolean; onClose: () => vo
     return () => {
       ignore = true;
     };
-  }, [open, level, reloads]);
+  }, [level, reloads]);
 
   const copy = async () => {
     await navigator.clipboard.writeText((entries ?? []).map(line).join("\n"));
@@ -61,15 +59,13 @@ export function LogsDialog({ open, onClose }: { open: boolean; onClose: () => vo
   };
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      size="max-w-4xl"
-      icon={<ScrollText className="w-4 h-4" />}
-      title="Logs"
-      description="What the app did since it started: failed requests with the reason, statements sent and data refreshes. Newest first."
-      footer={
-        <>
+    <section aria-labelledby="logs-heading" className="bg-white rounded-xl ring-1 ring-slate-200/80 shadow-[0_1px_2px_rgb(15_23_42/0.04)]">
+      <div className="px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100">
+        <div>
+          <h2 id="logs-heading" className="text-[15px] font-semibold text-slate-900">Activity and errors</h2>
+          <p className="text-[13px] text-slate-500">Since the app started, newest first. A failed request shows the reason it gave.</p>
+        </div>
+        <div className="flex items-center gap-2">
           <Button type="button" variant="ghost" onClick={copy} disabled={!entries?.length}>
             <Copy className="w-3.5 h-3.5" />
             {copied ? "Copied" : "Copy all"}
@@ -78,13 +74,12 @@ export function LogsDialog({ open, onClose }: { open: boolean; onClose: () => vo
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Reload
           </Button>
-        </>
-      }
-    >
-      <div className="px-6 pt-4 flex items-center gap-1" role="radiogroup" aria-label="Which entries to show">
+        </div>
+      </div>
+      <div className="px-5 pt-3 flex items-center gap-1" role="radiogroup" aria-label="Which entries to show">
         {(
           [
-            ["warn", "Problems only"],
+            ["warn", "Errors only"],
             ["info", "Everything"],
           ] as const
         ).map(([v, label]) => (
@@ -102,14 +97,14 @@ export function LogsDialog({ open, onClose }: { open: boolean; onClose: () => vo
           </button>
         ))}
       </div>
-      <div className="px-6 py-4 overflow-y-auto min-h-[200px]">
+      <div className="px-5 py-3 min-h-[200px]">
         {error ? (
           <p className="text-[13px] text-rose-700">Couldn&apos;t load the logs: {error}</p>
         ) : entries === null ? (
           <p className="text-[13px] text-slate-500">Loading…</p>
         ) : entries.length === 0 ? (
           <p className="text-[13px] text-slate-500">
-            {level === "warn" ? "No problems since the app started." : "Nothing logged yet."}
+            {level === "warn" ? "No errors since the app started." : "Nothing logged yet."}
           </p>
         ) : (
           <ol className="divide-y divide-slate-100">
@@ -133,6 +128,6 @@ export function LogsDialog({ open, onClose }: { open: boolean; onClose: () => vo
           </ol>
         )}
       </div>
-    </Dialog>
+    </section>
   );
 }

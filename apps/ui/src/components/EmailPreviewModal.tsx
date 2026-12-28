@@ -231,7 +231,13 @@ export function EmailPreviewModal({
       description={
         <>
           {tmpl.name}
-          {preview && <span className="text-slate-400">, sent with the Odoo template {preview.template.name}</span>}
+          {preview && (
+            <span className="text-slate-400">
+              {preview.template.builtin
+                ? ", in Unify Ops' wording (no Odoo template chosen)"
+                : `, sent with the Odoo template ${preview.template.name}`}
+            </span>
+          )}
         </>
       }
       footer={

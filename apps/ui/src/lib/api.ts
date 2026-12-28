@@ -802,6 +802,12 @@ export interface SoaTemplateRef {
   model: string;
 }
 
+/** A preview's template: an Odoo template, or Unify Ops' own wording for the tone (builtin, no id). */
+export interface SoaPreviewTemplate extends Omit<SoaTemplateRef, "id"> {
+  id: number | null;
+  builtin?: boolean;
+}
+
 export interface SoaSettingsResponse {
   settings: SoaSettings;
   template: SoaTemplateRef | null;
@@ -821,7 +827,7 @@ export interface SoaTemplate extends SoaTemplateRef {
 export interface SoaPreview {
   preview: true;
   note: string;
-  template: SoaTemplateRef;
+  template: SoaPreviewTemplate;
   res_id: number;
   customer_name: string;
   subject: string;

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { odooError, type OdooPage, type PageDeps, type Rec } from "./odoo.ts";
 import { REMINDER_LEVELS, SoaStore, TO_SOURCES, type ReminderLevel, type SoaSettings } from "./soa-store.ts";
+import { toneEmail } from "./soa-tones.ts";
 import {
   NotFound,
   customersWithBalance,
@@ -127,11 +128,14 @@ async function loadTemplate(odoo: OdooPage, id: number): Promise<SoaTemplate> {
   return t;
 }
 
-function templateFor(settings: SoaSettings, level: string | undefined): number {
-  const lvl = (level === "urgent" || level === "urgent_payment_reminder" ? "urgent_payment" : level === "pending" || level === "pending_payment_reminder" ? "pending_payment" : level) as ReminderLevel | undefined;
-  const id = (lvl && settings.level_templates[lvl]) || settings.template_id;
-  if (!id) throw new HttpError(409, "Choose the SOA email template first, in SOA settings. Statements are sent with one of your Odoo email templates.");
-  return id;
+function levelOf(level: string | undefined): ReminderLevel | undefined {
+  return (level === "urgent" || level === "urgent_payment_reminder" ? "urgent_payment" : level === "pending" || level === "pending_payment_reminder" ? "pending_payment" : level) as ReminderLevel | undefined;
+}
+
+/** The Odoo template for a reminder level, or null when none is chosen (Unify Ops' own wording is used then). */
+function templateFor(settings: SoaSettings, level: string | undefined): number | null {
+  const lvl = levelOf(level);
+  return (lvl && settings.level_templates[lvl]) || settings.template_id || null;
 }
 
 /**
@@ -686,13 +690,18 @@ interface SendInput {
 async function prepare(ctx: Ctx, input: SendInput) {
   const { odoo, store } = ctx;
   const settings = await store.settings();
-  const tpl = await loadTemplate(odoo, templateFor(settings, input.reminder_level));
+  const tplId = templateFor(settings, input.reminder_level);
+  // No Odoo template chosen: the tone picked on the SOA page is enough; Unify Ops writes the email.
+  const builtin = tplId === null;
 
   let rec: Rec | null = null;
   if (input.outstanding_id) rec = await outstanding(odoo, input.outstanding_id);
   else if (input.partner_id) [rec = null] = await odoo.search("partner.outstanding", [["partner_id", "=", input.partner_id]], { fields: OUT_FIELDS, limit: 1 });
   const partnerId = input.partner_id ?? m2oId(rec?.partner_id);
   if (!partnerId) throw new HttpError(422, `${rec?.name ?? "This account"} has no customer linked in Odoo.`);
+  let tpl: SoaTemplate = tplId
+    ? await loadTemplate(odoo, tplId)
+    : { id: 0, name: "", model: rec ? "partner.outstanding" : "res.partner", subject: null, body_html: null, email_to: null, email_cc: null, partner_to: null, has_report: false };
 
   const resId = tpl.model === "res.partner" ? partnerId : rec?.id;
   if (!resId) throw new HttpError(422, `"${tpl.name}" is an Outstanding template, but customer #${partnerId} has no Outstanding record. Choose a Contact template in SOA settings.`);
@@ -700,7 +709,7 @@ async function prepare(ctx: Ctx, input: SendInput) {
   const skipped = await store.listSkipped();
   const isSkipped = SoaStore.isSkipped(skipped, { outstanding_id: rec?.id, partner_id: partnerId, name: (rec?.name as string) ?? null, followup_email: rec?.followup_email });
 
-  const recipients = await resolveRecipients(ctx, settings, { outstanding_id: rec?.id ?? null, outstanding_email: rec?.email, partner_id: partnerId }, {
+  const resolved = await resolveRecipients(ctx, settings, { outstanding_id: rec?.id ?? null, outstanding_email: rec?.email, partner_id: partnerId }, {
     to: input.to_emails,
     cc: input.cc_emails,
     override: input.recipient_email_override,
@@ -708,9 +717,29 @@ async function prepare(ctx: Ctx, input: SendInput) {
 
   const comp = await company(odoo);
   const statement = await partnerStatement(odoo, partnerId, comp.currency ?? "");
-  const attachPdf = input.attach_pdf === false ? false : settings.attach_pdf === "always" || (settings.attach_pdf === "auto" && !tpl.has_report);
+  const attachPdf = input.attach_pdf === false ? false : builtin ? settings.attach_pdf !== "never" : settings.attach_pdf === "always" || (settings.attach_pdf === "auto" && !tpl.has_report);
   const values = placeholderValues(tpl.model, rec, statement.partner_name, comp, statement.partner_email);
-  return { settings, tpl, rec, partnerId, resId, recipients, isSkipped, comp, statement, attachPdf, values };
+  let recipients = resolved;
+  if (builtin) {
+    const cur = comp.currency ?? "";
+    const amount = (n: unknown) => num(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const overdue = rec ? num(rec.overdue_amount) : 0;
+    const email = toneEmail(input.reminder_level ? levelOf(input.reminder_level) : undefined, {
+      customer: statement.partner_name,
+      company: comp.name,
+      currency: cur,
+      outstanding: amount(rec ? rec.outstanding_amount : statement.total_residual),
+      overdue: overdue > 0 ? amount(overdue) : null,
+      statementDate: statement.statement_date,
+      pdfAttached: attachPdf,
+    });
+    tpl = { ...tpl, name: `${email.name} (Unify Ops wording)`, subject: email.subject, body_html: email.body_html };
+    // There's no template to supply recipients, so fall back to the customer's own address.
+    if (!recipients.to.length) {
+      recipients = { ...recipients, to: parseEmails(rec?.email ?? statement.partner_email), template_default: false };
+    }
+  }
+  return { settings, tpl, builtin, rec, partnerId, resId, recipients, isSkipped, comp, statement, attachPdf, values };
 }
 
 function noteHtml(note: string) {
@@ -729,7 +758,7 @@ async function send(ctx: Ctx, input: SendInput) {
     // A note means Unify Ops sends the filled template itself, so it needs an address.
     to = parseEmails(p.rec?.email ?? p.statement.partner_email);
   }
-  if (!to.length && !p.recipients.template_default) throw new HttpError(400, `No recipient email found for ${name}.`);
+  if (!to.length && (p.builtin || !p.recipients.template_default)) throw new HttpError(400, `No recipient email found for ${name}.`);
 
   const filename = `Statement_${p.partnerId}_${p.statement.statement_date}.pdf`;
   const attachments = p.attachPdf
@@ -738,8 +767,9 @@ async function send(ctx: Ctx, input: SendInput) {
 
   let mailId: number;
   let renderedBy: "odoo" | "unify-ops";
-  if (input.custom_note || input.custom_subject) {
+  if (input.custom_note || input.custom_subject || p.builtin) {
     // Odoo's template send has no way to add a note, so the template is filled here and the note added.
+    // Without an Odoo template, the tone's own wording is sent the same way.
     const subject = input.custom_subject || fillPlaceholders(p.tpl.subject ?? "Statement of Account", p.values);
     const body = fillPlaceholders(p.tpl.body_html ?? "", p.values) + (input.custom_note ? noteHtml(input.custom_note) : "");
     const sent = await ctx.odoo.sendEmail({ subject, body_html: body, email_to: to.join(", "), email_cc: p.recipients.cc.join(", ") || undefined, attachments });
@@ -769,7 +799,7 @@ async function send(ctx: Ctx, input: SendInput) {
     to_emails: to,
     cc_emails: p.recipients.cc,
     mail_id: mailId,
-    template: { id: p.tpl.id, name: p.tpl.name, model: p.tpl.model },
+    template: { id: p.builtin ? null : p.tpl.id, name: p.tpl.name, model: p.tpl.model, builtin: p.builtin },
     rendered_by: renderedBy,
     statement_pdf_attached: !!attachments,
     reminder_level: input.reminder_level ?? "standard",
@@ -784,8 +814,10 @@ async function preview(ctx: Ctx, input: SendInput) {
   const body = fillPlaceholders(p.tpl.body_html ?? "", p.values) + (input.custom_note ? noteHtml(input.custom_note) : "");
   return {
     preview: true,
-    note: "Preview: Unify Ops fills the template's common fields itself. Odoo fills the real email when it's sent, so details may differ. Fields shown as [expression] are filled by Odoo.",
-    template: { id: p.tpl.id, name: p.tpl.name, model: p.tpl.model },
+    note: p.builtin
+      ? "No Odoo template is chosen in SOA settings, so this tone's own wording is sent, exactly as shown."
+      : "Preview: Unify Ops fills the template's common fields itself. Odoo fills the real email when it's sent, so details may differ. Fields shown as [expression] are filled by Odoo.",
+    template: { id: p.builtin ? null : p.tpl.id, name: p.tpl.name, model: p.tpl.model, builtin: p.builtin },
     res_id: p.resId,
     customer_name: String(p.rec?.name ?? p.statement.partner_name),
     subject,
