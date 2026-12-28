@@ -29,6 +29,9 @@ import {
   verifySetupLogin,
   fetchSession,
   refreshAllStoredData,
+  startFetchAll,
+  fetchFetchAllStatus,
+  type FetchAllStatus,
   signOut,
   fetchSoaSettings,
   SoaSettingsResponse,
@@ -185,6 +188,54 @@ export default function DashboardPage() {
   );
 
   const canLoad = sessionReady && (!loginRequired || signedInUser !== null);
+
+  // Refresh fetches every tab's data together on the server. Tabs keep showing the stored
+  // copy meanwhile; when it finishes, dataVersion remounts them so they read the new copy.
+  const [fetchAll, setFetchAll] = useState<FetchAllStatus | null>(null);
+  const [dataVersion, setDataVersion] = useState(0);
+  const followFetchAll = useCallback(
+    async (first: FetchAllStatus) => {
+      let st = first;
+      setFetchAll(st);
+      while (st.running) {
+        await new Promise((r) => setTimeout(r, 1000));
+        try {
+          st = await fetchFetchAllStatus();
+        } catch {
+          continue; // a dropped poll; the run carries on server-side
+        }
+        setFetchAll(st);
+      }
+      setFetchAll(null);
+      setDataVersion((v) => v + 1);
+      await loadData(false);
+      if (st.failed.length) addToast(`Couldn't fetch ${st.failed.length} item(s); those pages show their previous copy.`, "error");
+      else addToast(`All data fetched (${st.ok} items).`, "success");
+    },
+    [loadData, addToast]
+  );
+  const refreshEverything = useCallback(async () => {
+    const st = await startFetchAll().catch(() => null);
+    if (st) return followFetchAll(st);
+    // No Odoo source (legacy backend): drop the stored copies so every page reads live.
+    await refreshAllStoredData().catch(() => undefined);
+    await loadData(true);
+  }, [followFetchAll, loadData]);
+
+  // A run may already be going (the daily auto-fetch, or Refresh in another window).
+  useEffect(() => {
+    if (!canLoad) return;
+    let ignore = false;
+    fetchFetchAllStatus()
+      .then((st) => {
+        if (!ignore && st.running) void followFetchAll(st);
+      })
+      .catch(() => undefined);
+    return () => {
+      ignore = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per sign-in, not on every filter change
+  }, [canLoad]);
 
   useEffect(() => {
     if (!canLoad) return;
@@ -505,11 +556,8 @@ export default function DashboardPage() {
     <SetupGate>
     <div className="min-h-dvh">
       <Navbar
-        onRefresh={async () => {
-          // Every page then reads live, not just the statements list.
-          await refreshAllStoredData().catch(() => undefined);
-          await loadData(true);
-        }}
+        onRefresh={() => void refreshEverything()}
+        refreshLabel={fetchAll ? (fetchAll.total ? `Fetching ${Math.min(fetchAll.done, fetchAll.total)} of ${fetchAll.total}…` : "Fetching…") : null}
         onFlushQueue={handleFlushQueue}
         onRetryFailed={handleRetryFailed}
         signedInUser={loginRequired ? signedInUser : null}
@@ -1256,42 +1304,42 @@ export default function DashboardPage() {
         {/* TAB 4: UNMAPPED PAYMENTS */}
         {activeTab === "unmapped_payments" && (
           <div className="animate-fade-up">
-            <UnmappedPaymentsView onToast={addToast} />
+            <UnmappedPaymentsView key={dataVersion} onToast={addToast} />
           </div>
         )}
 
         {/* TAB 5: PRICE LISTS */}
         {activeTab === "pricelists" && (
           <div className="animate-fade-up">
-            <PriceListsView onToast={addToast} />
+            <PriceListsView key={dataVersion} onToast={addToast} />
           </div>
         )}
 
         {/* CUSTOMERS: company contacts and the client export */}
         {activeTab === "customers" && (
           <div className="animate-fade-up">
-            <CustomersView onError={(m) => addToast(m, "error")} />
+            <CustomersView key={dataVersion} onError={(m) => addToast(m, "error")} />
           </div>
         )}
 
         {/* TAB 6: COMPANY PROFILE */}
         {activeTab === "company" && (
           <div className="animate-fade-up">
-            <CompanyView onToast={addToast} />
+            <CompanyView key={dataVersion} onToast={addToast} />
           </div>
         )}
 
         {/* SUMMARY: company-wide sales & purchase totals */}
         {activeTab === "summary" && (
           <div className="animate-fade-up">
-            <SummaryView onToast={addToast} />
+            <SummaryView key={dataVersion} onToast={addToast} />
           </div>
         )}
 
         {/* TAB 7: PRODUCT REPORT */}
         {activeTab === "product_report" && (
           <div className="animate-fade-up">
-            <ProductReportView onToast={addToast} />
+            <ProductReportView key={dataVersion} onToast={addToast} />
           </div>
         )}
       </main>

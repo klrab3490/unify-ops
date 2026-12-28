@@ -19,6 +19,8 @@ interface NavbarProps {
   isFlushing: boolean;
   isRetrying: boolean;
   failedCount?: number;
+  /** Shown on the Refresh button while every tab's data is being fetched, e.g. "Fetching 7 of 23…". */
+  refreshLabel?: string | null;
 }
 
 export function Navbar({
@@ -31,6 +33,7 @@ export function Navbar({
   isFlushing,
   isRetrying,
   failedCount = 0,
+  refreshLabel = null,
 }: NavbarProps) {
   const { active, sources, loaded, openDialog } = useDataSources();
   // The company the connected Odoo account belongs to (its name and logo from Odoo).
@@ -170,11 +173,12 @@ export function Navbar({
           <Button
             type="button"
             onClick={onRefresh}
-            disabled={isLoading}
+            disabled={isLoading || !!refreshLabel}
             className="ml-1"
+            title="Fetch every tab's data from Odoo"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline">{isLoading ? "Refreshing…" : "Refresh balances"}</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading || refreshLabel ? "animate-spin" : ""}`} />
+            <span className="hidden sm:inline" aria-live="polite">{refreshLabel ?? (isLoading ? "Refreshing…" : "Refresh all data")}</span>
           </Button>
         </nav>
       </div>

@@ -642,6 +642,30 @@ export async function refreshAllStoredData(): Promise<void> {
   await fetch(`${API_BASE}/api/stored-data`, { method: "DELETE" });
 }
 
+/** Progress of a fetch-everything run (Refresh button or the daily auto-fetch). */
+export interface FetchAllStatus {
+  running: boolean;
+  source: "manual" | "scheduled" | "startup_catchup" | null;
+  started_at: string | null;
+  finished_at: string | null;
+  done: number;
+  total: number;
+  ok: number;
+  failed: string[];
+  skipped: string[];
+}
+
+/** Starts fetching every tab's data into temporary storage. Null when there's no Odoo source to fetch from. */
+export async function startFetchAll(): Promise<FetchAllStatus | null> {
+  const res = await fetch(`${API_BASE}/api/stored-data/refresh`, { method: "POST" });
+  if (res.status === 409) return null;
+  return handleResponse<FetchAllStatus>(res);
+}
+
+export async function fetchFetchAllStatus(): Promise<FetchAllStatus> {
+  return handleResponse<FetchAllStatus>(await fetch(`${API_BASE}/api/stored-data/refresh`, { cache: "no-store" }));
+}
+
 export async function fetchSession(): Promise<{ login_required: boolean; user: SetupUserPublic | null; sign_in_unavailable?: boolean }> {
   return handleResponse(await fetch(`${API_BASE}/api/session`, { cache: "no-store" }));
 }

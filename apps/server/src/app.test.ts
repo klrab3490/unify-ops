@@ -34,3 +34,13 @@ test("unknown connection returns 404", async () => {
   assert.equal(res.statusCode, 404);
   await app.close();
 });
+
+test("fetch-all needs an Odoo source and reports idle status", async () => {
+  const app = await buildApp(settings());
+  const start = await app.inject({ method: "POST", url: "/api/stored-data/refresh" });
+  assert.equal(start.statusCode, 409);
+  const status = await app.inject({ method: "GET", url: "/api/stored-data/refresh" });
+  assert.equal(status.statusCode, 200);
+  assert.equal(status.json().running, false);
+  await app.close();
+});

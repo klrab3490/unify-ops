@@ -113,9 +113,151 @@ async function urlsToWarm(get: (url: string) => Promise<unknown>): Promise<strin
     "/api/v1/pricelists",
     "/api/v1/pricelists/companies-overview",
     "/api/v1/pricelists/items/all",
+    "/api/v1/pricelists/currencies/options",
+    "/api/v1/pricelists/products/options",
+    "/api/v1/pricelists/customers/options",
     "/api/v1/companies",
+    "/api/v1/companies/logo",
+    "/api/v1/companies/metadata/locations",
+    "/api/v1/summary/products?limit=60",
     "/api/clients/export?format=json",
   ];
+}
+
+/** Progress of a fetch-everything run, for the Refresh button. */
+export interface WarmStatus {
+  running: boolean;
+  source: FetchKind | null;
+  started_at: string | null;
+  finished_at: string | null;
+  done: number;
+  total: number;
+  ok: number;
+  failed: string[];
+  skipped: string[];
+}
+
+export type FetchKind = RefreshSource | "manual";
+
+export interface WarmResult {
+  started: number;
+  ok: number;
+  failed: string[];
+  skipped: string[];
+  /** False when there was nothing to fetch (no active Odoo source). */
+  attempted: boolean;
+}
+
+export interface Warmer {
+  /** Fetches every tab's data live and stores it. Joins the run already going, if any. */
+  run(source: FetchKind, opts?: { concurrency?: number; retryDelayMs?: number }): Promise<WarmResult>;
+  status(): WarmStatus;
+}
+
+/** Runs requests through app.inject() as this server, so they take the same routes, caching and checks as the UI. */
+export function createWarmer(app: FastifyInstance, opts: { apiToken?: string } = {}): Warmer {
+  const headers = (source: FetchKind): Record<string, string> => ({
+    [INTERNAL_HEADER]: SECRET,
+    [SOURCE_HEADER]: source,
+    ...(opts.apiToken ? { authorization: `Bearer ${opts.apiToken}` } : {}),
+  });
+  let current: Promise<WarmResult> | null = null;
+  let status: WarmStatus = { running: false, source: null, started_at: null, finished_at: null, done: 0, total: 0, ok: 0, failed: [], skipped: [] };
+
+  const work = async (source: FetchKind, concurrency: number, retryDelayMs: number): Promise<WarmResult> => {
+    const started = Date.now();
+    status = { running: true, source, started_at: new Date(started).toISOString(), finished_at: null, done: 0, total: 0, ok: 0, failed: [], skipped: [] };
+    const failed: string[] = [];
+    const skipped: string[] = [];
+    const retry: string[] = [];
+    // A 4xx means the page isn't available for this source (or the request is wrong): retrying won't help.
+    const isPermanent = (err: unknown) => {
+      const st = (err as { status?: number }).status;
+      return typeof st === "number" && st < 500;
+    };
+    let ok = 0;
+    let urls: string[] = [];
+    const get = async (url: string, refresh = false) => {
+      const full = refresh ? `${url}${url.includes("?") ? "&" : "?"}refresh=true` : url;
+      const res = await app.inject({ method: "GET", url: full, headers: headers(source) });
+      if (res.statusCode >= 400) throw Object.assign(new Error(`${res.statusCode}`), { status: res.statusCode });
+      return res.json() as unknown;
+    };
+    const pool = async (items: string[], each: (url: string) => Promise<void>) => {
+      let next = 0;
+      const lane = async () => {
+        while (next < items.length) await each(items[next++]!);
+      };
+      await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, lane));
+    };
+    const attempt = async (url: string, onBody?: (body: Record<string, unknown>) => void) => {
+      try {
+        const body = (await get(url, true)) as Record<string, unknown>;
+        ok++;
+        onBody?.(body);
+      } catch (err) {
+        if (isPermanent(err)) skipped.push(`${url.split("?")[0]} (${(err as Error).message})`);
+        else retry.push(url);
+      } finally {
+        status = { ...status, done: status.done + 1, ok, skipped: [...skipped] };
+      }
+    };
+    try {
+      urls = await urlsToWarm(get);
+      status = { ...status, total: urls.length };
+      const outstandingIds = new Set<number>();
+      const pricelistIds = new Set<number>();
+      await pool(urls, (url) =>
+        attempt(url, (body) => {
+          if (url === "/api/v1/pricelists" && Array.isArray(body)) {
+            for (const p of body as { id?: number }[]) if (typeof p.id === "number") pricelistIds.add(p.id);
+            return;
+          }
+          if (!url.includes("audit-outstanding")) return;
+          for (const k of ["delivered_customers", "failed_customers", "not_sent_customers", "current_customers", "skipped_customers"]) {
+            for (const c of (body[k] as { outstanding_id?: number }[] | undefined) ?? []) {
+              if (typeof c.outstanding_id === "number") outstandingIds.add(c.outstanding_id);
+            }
+          }
+        }),
+      );
+      // Opened per item: each company's monthly breakdown and each price list's detail.
+      const perItem = [
+        ...[...outstandingIds].map((id) => `/api/v1/emails/monthly-pending/${id}`),
+        ...[...pricelistIds].map((id) => `/api/v1/pricelists/${id}`),
+      ];
+      status = { ...status, total: status.total + perItem.length };
+      await pool(perItem, (url) => attempt(url));
+      // Brief network drops are common; try anything that failed once more. A failure
+      // leaves the previous stored copy in place, so pages still open.
+      if (retry.length) await new Promise((r) => setTimeout(r, retryDelayMs));
+      for (const url of retry.splice(0)) {
+        try {
+          await get(url, true);
+          ok++;
+        } catch (err) {
+          failed.push(`${url.split("?")[0]} (${err instanceof Error ? err.message : String(err)})`);
+        }
+      }
+      if (!urls.length) app.log.info(`Fetch-all (${source}) skipped: no active Odoo source`);
+      else app.log.info({ ok, failed: failed.length, ms: Date.now() - started, source }, "Fetch-all finished");
+    } catch (err) {
+      failed.push(err instanceof Error ? err.message : String(err));
+      app.log.warn({ err, source }, "Fetch-all failed");
+    }
+    status = { ...status, running: false, finished_at: new Date().toISOString(), ok, failed: failed.slice(0, 50), skipped: skipped.slice(0, 50) };
+    return { started, ok, failed, skipped, attempted: urls.length > 0 };
+  };
+
+  return {
+    run(source, runOpts = {}) {
+      current ??= work(source, runOpts.concurrency ?? 1, runOpts.retryDelayMs ?? 15_000).finally(() => {
+        current = null;
+      });
+      return current;
+    },
+    status: () => status,
+  };
 }
 
 export function startDailyRefresh(
@@ -131,6 +273,8 @@ export function startDailyRefresh(
     checkEveryMs?: number;
     /** Wait this long after a failed run before trying again. */
     retryEveryMs?: number;
+    /** Shared with the Refresh button, so the two never fetch at the same time. */
+    warmer?: Warmer;
   },
 ): { stop: () => void } {
   const at = parseTime(opts.at);
@@ -139,11 +283,7 @@ export function startDailyRefresh(
     return { stop: () => {} };
   }
   const stateFile = path.join(opts.dataDir, "daily-refresh.json");
-  const headers = (source: RefreshSource): Record<string, string> => ({
-    [INTERNAL_HEADER]: SECRET,
-    [SOURCE_HEADER]: source,
-    ...(opts.apiToken ? { authorization: `Bearer ${opts.apiToken}` } : {}),
-  });
+  const warmer = opts.warmer ?? createWarmer(app, { apiToken: opts.apiToken });
   let running = false;
 
   const readState = async (): Promise<RunState | null> => {
@@ -161,84 +301,24 @@ export function startDailyRefresh(
   const run = async (source: RefreshSource) => {
     if (running) return;
     running = true;
-    const started = Date.now();
-    const failed: string[] = [];
-    const skipped: string[] = [];
-    const retry: string[] = [];
-    // A 4xx means the page isn't available for this source (or the request is wrong): retrying won't help.
-    const isPermanent = (err: unknown) => {
-      const st = (err as { status?: number }).status;
-      return typeof st === "number" && st < 500;
-    };
-    let ok = 0;
     try {
-      const get = async (url: string, refresh = false) => {
-        const full = refresh ? `${url}${url.includes("?") ? "&" : "?"}refresh=true` : url;
-        const res = await app.inject({ method: "GET", url: full, headers: headers(source) });
-        if (res.statusCode >= 400) throw Object.assign(new Error(`${res.statusCode}`), { status: res.statusCode });
-        return res.json() as unknown;
-      };
-      const urls = await urlsToWarm(get);
-      const outstandingIds = new Set<number>();
       // One at a time: gentle on Odoo, and the morning run isn't in a hurry.
-      for (const url of urls) {
-        try {
-          const body = (await get(url, true)) as Record<string, unknown>;
-          ok++;
-          if (url.includes("audit-outstanding")) {
-            for (const k of ["delivered_customers", "failed_customers", "not_sent_customers", "current_customers", "skipped_customers"]) {
-              for (const c of (body[k] as { outstanding_id?: number }[] | undefined) ?? []) {
-                if (typeof c.outstanding_id === "number") outstandingIds.add(c.outstanding_id);
-              }
-            }
-          }
-        } catch (err) {
-          if (isPermanent(err)) skipped.push(`${url.split("?")[0]} (${(err as Error).message})`);
-          else retry.push(url);
-        }
-      }
-      // Monthly breakdown opens per company.
-      for (const id of outstandingIds) {
-        const url = `/api/v1/emails/monthly-pending/${id}`;
-        try {
-          await get(url, true);
-          ok++;
-        } catch (err) {
-          if (isPermanent(err)) skipped.push(`${url} (${(err as Error).message})`);
-          else retry.push(url);
-        }
-      }
-      // Brief network drops are common; try anything that failed once more. A failure
-      // leaves the previous stored copy in place, so pages still open.
-      if (retry.length) await new Promise((r) => setTimeout(r, opts.retryDelayMs ?? 15_000));
-      for (const url of retry) {
-        try {
-          await get(url, true);
-          ok++;
-        } catch (err) {
-          failed.push(`${url.split("?")[0]} (${err instanceof Error ? err.message : String(err)})`);
-        }
-      }
-      if (!urls.length) app.log.info("Daily auto-fetch skipped: no active Odoo source");
-      else app.log.info({ ok, failed: failed.length, ms: Date.now() - started, source }, "Daily auto-fetch finished");
-    } catch (err) {
-      failed.push(err instanceof Error ? err.message : String(err));
-      app.log.warn({ err }, "Daily auto-fetch failed");
-    } finally {
-      running = false;
-      const success = runSucceeded({ ok, failed });
+      const r = await warmer.run(source, { concurrency: 1, retryDelayMs: opts.retryDelayMs ?? 15_000 });
+      const success = runSucceeded(r);
       const prev = await readState();
       state = {
-        last_run: new Date(started).toISOString(),
-        last_success: success ? new Date(started).toISOString() : (prev?.last_success ?? null),
+        last_run: new Date(r.started).toISOString(),
+        last_success: success ? new Date(r.started).toISOString() : (prev?.last_success ?? null),
         last_source: source,
-        ok,
-        failed: failed.slice(0, 50),
-        skipped: skipped.slice(0, 50),
+        ok: r.ok,
+        failed: r.failed.slice(0, 50),
+        skipped: r.skipped.slice(0, 50),
         next_run: (success ? nextSlot(at, new Date()) : new Date(Date.now() + retryEveryMs)).toISOString(),
       };
       await writeState(state).catch(() => {});
-      if (!success) app.log.warn({ failed: failed.length }, "Daily auto-fetch incomplete; will try again");
+      if (!success) app.log.warn({ failed: r.failed.length }, "Daily auto-fetch incomplete; will try again");
+    } finally {
+      running = false;
     }
   };
 
