@@ -1,13 +1,44 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { Download, Loader2, Search } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDown, Copy, Download, History, Loader2, Mail, Search } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { BulkEmailDialog } from "@/components/BulkEmailDialog";
+import { BulkEmailHistory } from "@/components/BulkEmailHistory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ClientExportKind, ClientExportRow, ClientRole, downloadClientExport, fetchClientExport, setClientRoles } from "@/lib/api";
+import { BulkCampaign, ClientExportKind, ClientExportRow, ClientRole, downloadClientExport, fetchClientExport, fetchRecipientCompanies, setClientRoles } from "@/lib/api";
+
+/** Every company address and contact person's address, de-duplicated, ready to paste into To or BCC. */
+export function collectEmails(companies: { emails: string[]; contacts: { email: string }[] }[], withContacts: boolean): string[] {
+  const seen = new Map<string, string>();
+  for (const c of companies) {
+    for (const e of [...c.emails, ...(withContacts ? c.contacts.map((p) => p.email) : [])]) {
+      if (!seen.has(e.toLowerCase())) seen.set(e.toLowerCase(), e);
+    }
+  }
+  return [...seen.values()];
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Older browsers / no clipboard permission: fall back to a hidden textarea.
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if (!ok) throw new Error("Couldn't copy to the clipboard.");
+  }
+}
 
 const KINDS: { id: ClientExportKind; label: string }[] = [
   { id: "all", label: "All" },
@@ -20,7 +51,10 @@ const ROLES: ClientRole[] = ["Client", "Vendor"];
  * Customers tab: every company contact in Odoo ("Is a Company"), in the export's
  * columns, with Client or Vendor editable per row and a CSV download.
  */
-export function CustomersView({ onError }: { onError: (msg: string) => void }) {
+export function CustomersView({ onError, onNotify = () => {} }: { onError: (msg: string) => void; onNotify?: (msg: string) => void }) {
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [kind, setKind] = useState<ClientExportKind>("all");
   const [data, setData] = useState<{ columns: string[]; rows: ClientExportRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +107,33 @@ export function CustomersView({ onError }: { onError: (msg: string) => void }) {
     }
   };
 
+  const copyEmails = async (which: ClientExportKind, withContacts: boolean) => {
+    setCopying(true);
+    try {
+      const list = collectEmails(await fetchRecipientCompanies(which), withContacts);
+      if (!list.length) {
+        onNotify("No email addresses to copy.");
+        return;
+      }
+      await copyText(list.join(", "));
+      const who = which === "client" ? "clients" : which === "vendor" ? "vendors" : "clients and vendors";
+      onNotify(`Copied ${list.length} email address${list.length === 1 ? "" : "es"} of ${who}${withContacts ? " and their contact people" : ""}.`);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  const onSent = useCallback(
+    (c: BulkCampaign) => {
+      const failed = c.results.filter((r) => r.status === "failed").length;
+      const ok = c.total - failed;
+      onNotify(c.scheduled_at ? `Scheduled ${ok} of ${c.total} emails.` : `Sent ${ok} of ${c.total} emails.`);
+    },
+    [onNotify],
+  );
+
   const columns = (data?.columns ?? []).filter((c) => c !== "Client or Vendor");
 
   return (
@@ -109,11 +170,44 @@ export function CustomersView({ onError }: { onError: (msg: string) => void }) {
         <span className="text-[12.5px] text-slate-500 px-1">
           {data ? `${rows.length === data.rows.length ? data.rows.length : `${rows.length} of ${data.rows.length}`} companies` : ""}
         </span>
-        <Button onClick={download} disabled={!data || downloading || data.rows.length === 0} className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" disabled={copying}>
+              {copying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
+              Copy emails
+              <ChevronDown className="w-3.5 h-3.5 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuLabel className="text-[12px] text-slate-500 font-normal">Companies and their contact people</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => void copyEmails("client", true)}>Clients&apos; emails</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void copyEmails("vendor", true)}>Vendors&apos; emails</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void copyEmails("all", true)}>All emails</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[12px] text-slate-500 font-normal">Company addresses only</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => void copyEmails("client", false)}>Clients</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void copyEmails("vendor", false)}>Vendors</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void copyEmails("all", false)}>All</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button variant="outline" onClick={() => setHistoryOpen(true)}>
+          <History className="w-3.5 h-3.5" />
+          Sent &amp; scheduled
+        </Button>
+        <Button variant="outline" onClick={() => setEmailOpen(true)} disabled={!data || data.rows.length === 0}>
+          <Mail className="w-3.5 h-3.5" />
+          Send email
+        </Button>
+        <Button onClick={download} disabled={!data || downloading || data.rows.length === 0}>
           {downloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
           Export CSV
         </Button>
+        </div>
       </div>
+      {/* Mounted only while open, so each opening starts fresh. */}
+      {emailOpen && <BulkEmailDialog open onOpenChange={setEmailOpen} initialKind={kind} onError={onError} onDone={onSent} />}
+      {historyOpen && <BulkEmailHistory open onOpenChange={setHistoryOpen} onError={onError} onNotify={onNotify} />}
 
       {error ? (
         <p className="px-6 py-6 text-[13px] text-rose-700">{error}</p>

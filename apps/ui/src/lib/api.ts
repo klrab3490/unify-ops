@@ -921,6 +921,76 @@ export async function downloadClientExport(kind: ClientExportKind): Promise<void
   URL.revokeObjectURL(url);
 }
 
+// ─── Bulk email: one email per client/vendor company, now or scheduled ─────────
+
+export interface RecipientContact {
+  id: number;
+  name: string;
+  email: string;
+  function: string;
+}
+
+export interface RecipientCompany {
+  id: number;
+  name: string;
+  role: ClientRole;
+  emails: string[];
+  contacts: RecipientContact[];
+}
+
+export type BulkResultStatus = "pending" | "sent" | "scheduled" | "queued" | "failed" | "cancelled";
+
+export interface BulkCampaign {
+  id: string;
+  created_at: string;
+  scheduled_at: string | null;
+  subject: string;
+  attachment_names: string[];
+  total: number;
+  state: "sending" | "done" | "cancelled";
+  results: { partner_id: number; name: string; to: string[]; cc: string[]; status: BulkResultStatus; mail_id?: number; error?: string }[];
+}
+
+export interface BulkEmailInput {
+  subject: string;
+  body: string;
+  attachments: { name: string; content_base64: string; mimetype?: string }[];
+  recipients: { partner_id: number; to: string[]; cc: string[] }[];
+  confirm_count: number;
+  /** ISO 8601 with a zone; omit to send now. */
+  scheduled_at?: string;
+}
+
+/** Client and/or vendor companies with their addresses and contact people. */
+export async function fetchRecipientCompanies(kind: ClientExportKind): Promise<RecipientCompany[]> {
+  const res = await fetch(`${API_BASE}/api/clients/recipients?type=${kind}`, { cache: "no-store" });
+  return (await handleResponse<{ companies: RecipientCompany[] }>(res)).companies;
+}
+
+export async function sendBulkEmail(input: BulkEmailInput): Promise<BulkCampaign> {
+  const res = await fetch(`${API_BASE}/api/bulk-email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return (await handleResponse<{ campaign: BulkCampaign }>(res)).campaign;
+}
+
+export async function fetchBulkCampaigns(): Promise<BulkCampaign[]> {
+  const res = await fetch(`${API_BASE}/api/bulk-email/campaigns`, { cache: "no-store" });
+  return (await handleResponse<{ campaigns: BulkCampaign[] }>(res)).campaigns;
+}
+
+export async function fetchBulkCampaign(id: string): Promise<BulkCampaign> {
+  const res = await fetch(`${API_BASE}/api/bulk-email/campaigns/${encodeURIComponent(id)}`, { cache: "no-store" });
+  return (await handleResponse<{ campaign: BulkCampaign }>(res)).campaign;
+}
+
+export async function cancelBulkCampaign(id: string): Promise<BulkCampaign> {
+  const res = await fetch(`${API_BASE}/api/bulk-email/campaigns/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+  return (await handleResponse<{ campaign: BulkCampaign }>(res)).campaign;
+}
+
 // ─── Logs: recent server activity and failures, with the reason each one gave ───
 
 export interface LogEntry {
