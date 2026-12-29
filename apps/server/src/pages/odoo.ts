@@ -45,7 +45,16 @@ export interface OdooPage {
     email_cc?: string;
     partner_id?: number;
     attachments?: { name: string; content_base64: string; res_model?: string; res_id?: number }[];
-  }): Promise<{ mail_id: number; attachment_ids: number[] }>;
+    /** Already uploaded with uploadAttachments. */
+    attachment_ids?: number[];
+    /** The record it belongs to (shows in its chatter). */
+    model?: string;
+    res_id?: number;
+    /** ISO 8601 with a zone: Odoo's mail queue sends it then instead of now. */
+    scheduled_at?: string;
+  }): Promise<{ mail_id: number; attachment_ids: number[]; scheduled_date?: string | null }>;
+  /** Uploads files once, to share between emails (sendEmail's attachment_ids). */
+  uploadAttachments(files: { name: string; content_base64: string; mimetype?: string }[]): Promise<number[]>;
   /** The connected Odoo's version and signed-in user. */
   serverInfo(): Promise<{ version: number; server_version: string; uid: number; database: string }>;
   /** Sends one of Odoo's email templates, filled by Odoo for `res_id`, to the given To/CC. */
@@ -119,7 +128,10 @@ export class McpOdooPage implements OdooPage {
     return (await this.call<{ result: unknown }>("run_action", { model, method, ids })).result;
   }
   sendEmail(mail: Parameters<OdooPage["sendEmail"]>[0]) {
-    return this.call<{ mail_id: number; attachment_ids: number[] }>("send_email", mail);
+    return this.call<{ mail_id: number; attachment_ids: number[]; scheduled_date?: string | null }>("send_email", mail);
+  }
+  async uploadAttachments(files: { name: string; content_base64: string; mimetype?: string }[]) {
+    return (await this.call<{ attachment_ids: number[] }>("upload_attachments", { files })).attachment_ids;
   }
   serverInfo() {
     return this.call<{ version: number; server_version: string; uid: number; database: string }>("server_info", {});

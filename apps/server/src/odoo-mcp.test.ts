@@ -66,7 +66,7 @@ test("the built-in Odoo MCP server offers read-only tools and reads Odoo 18", as
   try {
     const tools = await manager.listTools("odoo");
     const reads = ["aggregate_records", "company_profile", "count_records", "describe_model", "list_models", "read_records", "search_records", "server_info"];
-    const changes = ["create_record", "delete_records", "run_action", "send_email", "send_template_email", "update_records"];
+    const changes = ["create_record", "delete_records", "run_action", "send_email", "send_template_email", "update_records", "upload_attachments"];
     assert.deepEqual(tools.filter((t) => t.readOnly).map((t) => t.name).sort(), reads);
     assert.deepEqual(tools.filter((t) => !t.readOnly).map((t) => t.name).sort(), changes, "changes are never marked read-only");
     assert.ok(tools.every((t) => t.description), "every tool says what it does");
@@ -160,6 +160,31 @@ test("changes are limited to what pages need", async () => {
     const write = odoo.calls.find((c) => c.method === "write")!;
     assert.deepEqual([write.model, write.kwargs.vals], ["partner.outstanding", { followup_email: false }]);
     assert.ok(odoo.calls.some((c) => c.model === "mail.mail" && c.method === "send"));
+
+    // Scheduled: queued in Odoo with its UTC time and linked to the company, not sent now.
+    const sendsBefore = odoo.calls.filter((c) => c.model === "mail.mail" && c.method === "send").length;
+    const upload = await callOdoo<{ attachment_ids: number[] }>(manager, "odoo", "upload_attachments", {
+      files: [{ name: "rates.pdf", content_base64: "JVBERi0=", mimetype: "application/pdf" }],
+    });
+    assert.deepEqual(upload.attachment_ids, [55]);
+    const when = new Date(Date.now() + 2 * 3600 * 1000);
+    const later = await callOdoo<{ scheduled_date: string }>(manager, "odoo", "send_email", {
+      subject: "Holiday hours", body_html: "<p>Hi</p>", email_to: "info@client.com",
+      attachment_ids: [55], model: "res.partner", res_id: 9, scheduled_at: when.toISOString(),
+    });
+    const queued = odoo.calls.filter((c) => c.model === "mail.mail" && c.method === "create").at(-1)!;
+    const vals = (queued.kwargs.vals_list as Record<string, unknown>[])[0]!;
+    assert.equal(later.scheduled_date, when.toISOString().slice(0, 19).replace("T", " "));
+    assert.deepEqual([vals.scheduled_date, vals.model, vals.res_id, vals.attachment_ids], [later.scheduled_date, "res.partner", 9, [[6, 0, [55]]]]);
+    assert.equal(odoo.calls.filter((c) => c.model === "mail.mail" && c.method === "send").length, sendsBefore, "not sent now");
+    await assert.rejects(
+      callOdoo(manager, "odoo", "send_email", { subject: "x", body_html: "", email_to: "a@b.co", scheduled_at: "2020-01-01T00:00:00Z" }),
+      /already passed/,
+    );
+    await assert.rejects(
+      callOdoo(manager, "odoo", "send_email", { subject: "x", body_html: "", email_to: "a@b.co", scheduled_at: "2099-01-01 09:00" }),
+      /time zone/,
+    );
 
     await assert.rejects(callOdoo(manager, "odoo", "update_records", { model: "res.users", ids: [7], values: { login: "x" } }), /doesn't change res\.users/);
     await assert.rejects(callOdoo(manager, "odoo", "delete_records", { model: "res.partner", ids: [9] }), /doesn't delete res\.partner/);

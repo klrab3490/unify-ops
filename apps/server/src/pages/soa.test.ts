@@ -89,6 +89,10 @@ class FakeOdoo implements OdooPage {
     this.calls.push({ op: "sendEmail", args: mail });
     return { mail_id: 501, attachment_ids: (mail.attachments ?? []).map((_, i) => 600 + i) };
   }
+  async uploadAttachments(files: { name: string }[]) {
+    this.calls.push({ op: "uploadAttachments", args: files });
+    return files.map((_, i) => 800 + i);
+  }
   async sendTemplate(mail: Parameters<OdooPage["sendTemplate"]>[0]) {
     this.calls.push({ op: "sendTemplate", args: mail });
     return { mail_id: 502, template_id: mail.template_id, template_model: "res.partner", attachment_ids: (mail.attachments ?? []).map((_, i) => 700 + i) };
