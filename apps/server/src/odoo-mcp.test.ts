@@ -19,8 +19,14 @@ async function fakeOdoo(): Promise<{ url: string; server: Server; calls: { model
       const [db, login, key] = params.args as string[];
       return reply(db === "acme" && login === "a@acme.com" && key === "good" ? 7 : false);
     }
-    const [, uid, , model, method, , kwargs] = params.args as [string, number, string, string, string, unknown[], Record<string, unknown>];
+    const [, uid, , model, method, args, rawKwargs] = params.args as [string, number, string, string, string, unknown[], Record<string, unknown>];
     assert.equal(uid, 7);
+    // Like Odoo 17/18's call_kw: create reads its records from the first positional argument
+    // (`args[0]`), so records passed only as vals_list= fail with Python's IndexError.
+    if (method === "create" && !args.length) {
+      return res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message: "Odoo Server Error", data: { name: "builtins.IndexError", message: "tuple index out of range" } } }));
+    }
+    const kwargs = method === "create" ? { vals_list: args[0], ...rawKwargs } : rawKwargs;
     calls.push({ model, method, kwargs });
     if (method === "fields_get") {
       const meta: Record<string, Record<string, { relation?: string }>> = {
