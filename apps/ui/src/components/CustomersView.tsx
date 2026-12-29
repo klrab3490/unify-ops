@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Copy, Download, History, Loader2, Mail, Search } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { BulkEmailDialog } from "@/components/BulkEmailDialog";
@@ -21,6 +21,33 @@ export function collectEmails(companies: { emails: string[]; contacts: { email: 
     }
   }
   return [...seen.values()];
+}
+
+/**
+ * Sizes an element to fill the window from where it starts down to `bottomGap` above the
+ * bottom edge, so the page itself doesn't scroll and only the element's own content does
+ * (one scrollbar, the toolbar above it always in view). Follows window and layout changes.
+ */
+function useFillWindow<T extends HTMLElement>(bottomGap: number, min = 320) {
+  const ref = useRef<T>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setHeight(Math.max(min, Math.floor(window.innerHeight - top - bottomGap)));
+    };
+    // Fires once on observe, then whenever anything above (banners, tabs) changes size.
+    const ro = new ResizeObserver(measure);
+    ro.observe(document.documentElement);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [bottomGap, min]);
+  return { ref, height };
 }
 
 async function copyText(text: string) {
@@ -56,6 +83,7 @@ export function CustomersView({ onError, onNotify = () => {} }: { onError: (msg:
   const [historyOpen, setHistoryOpen] = useState(false);
   const [copying, setCopying] = useState(false);
   const [kind, setKind] = useState<ClientExportKind>("all");
+  const { ref: sectionRef, height: fillHeight } = useFillWindow<HTMLElement>(24);
   const [data, setData] = useState<{ columns: string[]; rows: ClientExportRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -137,7 +165,12 @@ export function CustomersView({ onError, onNotify = () => {} }: { onError: (msg:
   const columns = (data?.columns ?? []).filter((c) => c !== "Client or Vendor");
 
   return (
-    <section className="bg-white rounded-xl ring-1 ring-slate-200/80 shadow-[0_1px_2px_rgb(15_23_42/0.04)] overflow-hidden" aria-label="Customers">
+    <section
+      ref={sectionRef}
+      style={fillHeight ? { height: fillHeight } : undefined}
+      className="bg-white rounded-xl ring-1 ring-slate-200/80 shadow-[0_1px_2px_rgb(15_23_42/0.04)] overflow-hidden flex flex-col"
+      aria-label="Customers"
+    >
       <div className="px-4 py-3 flex flex-wrap items-center gap-2 border-b border-slate-100">
         <ToggleGroup
           type="single"
@@ -216,7 +249,7 @@ export function CustomersView({ onError, onNotify = () => {} }: { onError: (msg:
           <Loader2 className="w-5 h-5 animate-spin" />
         </div>
       ) : (
-        <div className="overflow-auto scroll-quiet max-h-[calc(100vh-300px)]">
+        <div className={`overflow-auto scroll-quiet flex-1 min-h-0 ${fillHeight ? "" : "max-h-[calc(100vh-300px)]"}`}>
           {/* overflow-visible on the Table's own container keeps the sticky header sticking to this scroller */}
           <Table containerClassName="overflow-visible" className="text-[12.5px]">
             <TableHeader className="sticky top-0 bg-slate-50 text-slate-600 z-10">
