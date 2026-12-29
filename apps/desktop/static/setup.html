@@ -15,13 +15,14 @@
   .fields { display: none; margin: 4px 0 12px; }
   .fields.show { display: block; }
   input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #c8c8cc; border-radius: 8px; margin: 4px 0 10px; font: inherit; }
+  button.secondary { background: #fff; color: #1c1c1e; border: 1px solid #c8c8cc; margin-left: 8px; }
   button { background: #3b5bdb; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; cursor: pointer; }
   #error { color: #c92a2a; min-height: 1.5em; }
 </style>
 </head>
 <body>
-  <h1>How do you want to run Unify Ops?</h1>
-  <p class="lead">You can change this later in Settings.</p>
+  <h1 id="title">How do you want to run Unify Ops?</h1>
+  <p class="lead" id="lead">You can change this later with Change Settings in the app menu.</p>
   <form id="f">
     <label class="option"><input type="radio" name="mode" value="self_hosted" checked />
       <strong>Self hosted</strong><span>Runs Unify Ops on this computer, using your own Odoo Ops backend for sign-in and setup.</span></label>
@@ -38,15 +39,36 @@
     <label class="option"><input type="radio" name="mode" value="standalone" />
       <strong>No hosted server</strong><span>Runs everything on this computer on its own. Connect Odoo or another source inside the app. Nothing else to set up.</span></label>
     <p id="error"></p>
-    <button type="submit">Continue</button>
+    <button type="submit" id="submit">Continue</button>
+    <button type="button" id="cancel" class="secondary" hidden>Cancel</button>
   </form>
 <script>
   const f = document.getElementById("f");
-  f.addEventListener("change", () => {
+  const showFields = () => {
     for (const el of document.querySelectorAll(".fields")) {
       el.classList.toggle("show", el.id === f.mode.value + "-fields");
     }
-  });
+  };
+  f.addEventListener("change", showFields);
+
+  // Change Settings: prefill with what is saved. Secrets are never sent here, only whether one is saved.
+  (async () => {
+    const current = window.unifySetup && (await window.unifySetup.current());
+    if (!current) return;
+    document.getElementById("title").textContent = "Change Settings";
+    document.getElementById("lead").textContent = "Saving restarts Unify Ops with the new settings. Your data on this computer is kept.";
+    document.getElementById("submit").textContent = "Save and restart";
+    const cancel = document.getElementById("cancel");
+    cancel.hidden = false;
+    cancel.addEventListener("click", () => window.close());
+    f.mode.value = current.mode;
+    if (current.serverUrl) f.serverUrl.value = current.serverUrl;
+    if (current.odooBackendUrl) f.odooBackendUrl.value = current.odooBackendUrl;
+    const kept = "Saved. Leave empty to keep it.";
+    if (current.hasServerToken) f.serverToken.placeholder = kept;
+    if (current.hasOdooBackendKey) f.odooBackendKey.placeholder = kept;
+    showFields();
+  })();
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     document.getElementById("error").textContent = "";
