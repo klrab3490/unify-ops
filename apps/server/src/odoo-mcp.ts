@@ -578,7 +578,9 @@ export function createOdooMcpServer(rpc: OdooRpc, creds: Pick<OdooCredentials, "
   server.registerTool(
     "send_email",
     {
-      description: "Send an email through Odoo's outgoing mail server, optionally with attachments (e.g. a statement PDF).",
+      description:
+        "Send an email through Odoo's outgoing mail server, optionally with attachments (e.g. a statement PDF). " +
+        "With scheduled_at, Odoo's mail queue sends it at that time instead of now.",
       inputSchema: {
         subject: z.string().min(1),
         body_html: z.string(),
@@ -589,26 +591,69 @@ export function createOdooMcpServer(rpc: OdooRpc, creds: Pick<OdooCredentials, "
           .array(z.object({ name: z.string(), content_base64: z.string(), res_model: z.string().optional(), res_id: z.number().int().optional() }))
           .max(10)
           .optional(),
+        /** Attachments already uploaded with upload_attachments, shared by many emails. */
+        attachment_ids: z.array(z.number().int().positive()).max(10).optional(),
+        /** The record the email belongs to, so it shows in that record's chatter. */
+        model: z.string().optional(),
+        res_id: z.number().int().positive().optional(),
+        /** ISO 8601 time with a zone, in the future: left in Odoo's queue until then. */
+        scheduled_at: z.string().optional(),
       },
       annotations: changes,
     },
     tool(async (a: {
       subject: string; body_html: string; email_to: string; email_cc?: string; partner_id?: number;
       attachments?: { name: string; content_base64: string; res_model?: string; res_id?: number }[];
+      attachment_ids?: number[]; model?: string; res_id?: number; scheduled_at?: string;
     }) => {
-      const attachmentIds = await attach(a.attachments);
+      const scheduled = a.scheduled_at ? odooDatetime(a.scheduled_at) : null;
+      if (a.model) model(a.model);
+      const attachmentIds = [...(a.attachment_ids ?? []), ...(await attach(a.attachments))];
       const vals: Record<string, unknown> = { subject: a.subject, body_html: a.body_html, email_to: a.email_to, auto_delete: false };
       if (a.email_cc) vals.email_cc = a.email_cc;
       if (attachmentIds.length) vals.attachment_ids = [[6, 0, attachmentIds]];
       if (a.partner_id) vals.recipient_ids = [[4, a.partner_id]];
+      if (a.model && a.res_id) Object.assign(vals, { model: a.model, res_id: a.res_id });
+      if (scheduled) vals.scheduled_date = scheduled;
       const created = await rpc.call<number | number[]>("mail.mail", "create", { vals_list: [vals] });
       const mailId = Array.isArray(created) ? created[0]! : created;
-      await rpc.call("mail.mail", "send", {}, [mailId]);
-      return { mail_id: mailId, attachment_ids: attachmentIds };
+      // A scheduled email stays queued; Odoo's mail queue sends it once its time has come.
+      if (!scheduled) await rpc.call("mail.mail", "send", {}, [mailId]);
+      return scheduled ? { mail_id: mailId, attachment_ids: attachmentIds, scheduled_date: scheduled } : { mail_id: mailId, attachment_ids: attachmentIds };
+    }),
+  );
+
+  server.registerTool(
+    "upload_attachments",
+    {
+      description: "Upload files to Odoo once, to attach to several emails with send_email's attachment_ids.",
+      inputSchema: {
+        files: z.array(z.object({ name: z.string().min(1), content_base64: z.string().min(1), mimetype: z.string().optional() })).min(1).max(10),
+      },
+      annotations: changes,
+    },
+    tool(async (a: { files: { name: string; content_base64: string; mimetype?: string }[] }) => {
+      const ids: number[] = [];
+      for (const f of a.files) {
+        const vals: Record<string, unknown> = { name: f.name, datas: f.content_base64, type: "binary" };
+        if (f.mimetype) vals.mimetype = f.mimetype;
+        const id = await rpc.call<number | number[]>("ir.attachment", "create", { vals_list: [vals] });
+        ids.push(Array.isArray(id) ? id[0]! : id);
+      }
+      return { attachment_ids: ids };
     }),
   );
 
   return server;
+}
+
+/** An ISO 8601 time with a zone → Odoo's UTC "YYYY-MM-DD HH:MM:SS"; it must be in the future. */
+export function odooDatetime(iso: string, now = Date.now()): string {
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(iso.trim())) throw new OdooRpcError("Give the scheduled time with its time zone.");
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) throw new OdooRpcError("The scheduled time isn't a valid date and time.");
+  if (t <= now) throw new OdooRpcError("The scheduled time has already passed.");
+  return new Date(t).toISOString().slice(0, 19).replace("T", " ");
 }
 
 /** "acme.odoo.com", "https://acme.odoo.com/odoo/action-1" → "https://acme.odoo.com". */
