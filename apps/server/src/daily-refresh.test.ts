@@ -116,7 +116,12 @@ test("Refresh fetches every tab together, reports progress and joins a run alrea
     seen.push(`${req.url.split("?")[0]} ${refreshSourceOf(req)}`);
     return {};
   });
-  const warmer = createWarmer(app);
+  const finished: { finished_at: string | null; ok: number; source: string | null; stillRunning: boolean }[] = [];
+  const warmer: ReturnType<typeof createWarmer> = createWarmer(app, {
+    onFinished: (st) => {
+      finished.push({ finished_at: st.finished_at, ok: st.ok, source: st.source, stillRunning: warmer.status().running });
+    },
+  });
   try {
     const a = warmer.run("manual", { concurrency: 4, retryDelayMs: 1 });
     const b = warmer.run("scheduled", { concurrency: 1 });
@@ -128,6 +133,8 @@ test("Refresh fetches every tab together, reports progress and joins a run alrea
     assert.equal(st.running, false);
     assert.equal(st.done, st.total);
     assert.equal(st.failed.length, 0);
+    assert.equal(finished.length, 1, "told once per run");
+    assert.deepEqual(finished[0], { finished_at: st.finished_at, ok: st.ok, source: "manual", stillRunning: true }, "recorded before the status shows it finished");
     assert.ok(seen.includes("/api/v1/emails/monthly-pending/5 manual"), "per-company breakdowns too, fetched as manual");
     assert.ok(seen.includes("/api/v1/pricelists/currencies/options manual"), "option lists the tabs load on open");
     assert.ok(seen.includes("/api/v1/pricelists/43 manual") && seen.includes("/api/v1/pricelists/44 manual"), "each price list's detail");
