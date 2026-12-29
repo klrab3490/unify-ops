@@ -604,7 +604,8 @@ export default function DashboardPage() {
         failedCount={auditData?.summary.failed_bounced_count || auditData?.summary.failed_count || 0}
       />
 
-      <main className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8 pt-7 pb-32 space-y-6">
+      {/* Room at the bottom for the floating dispatch bar; Customers fills the window and scrolls its table instead. */}
+      <main className={`mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8 pt-7 space-y-6 ${activeTab === "customers" ? "pb-6" : "pb-32"}`}>
         {/* Page title + tabs stay pinned under the navbar while the content scrolls */}
         <div className="sm:sticky sm:top-16 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-3 bg-[var(--background)] space-y-5">
           {/* Page header */}
