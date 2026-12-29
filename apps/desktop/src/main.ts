@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { freePort, resourcesDir, startNodeService, waitForHttp } from "./processes";
 import { loadSettings, saveSettings, type DesktopSettings } from "./settings";
+import { checkForUpdates } from "./updates";
 
 // Lets tests and portable setups keep settings and data in a chosen folder.
 if (process.env.UNIFY_USER_DATA_DIR) app.setPath("userData", process.env.UNIFY_USER_DATA_DIR);
@@ -163,7 +164,8 @@ async function boot(): Promise<void> {
     });
   }
 
-  createAppWindow(uiUrl);
+  const mainWindow = createAppWindow(uiUrl);
+  void checkForUpdates(mainWindow);
   if (process.env.UNIFY_SMOKE_TEST) {
     console.log(`SMOKE_OK ${uiUrl} backend=${backendUrl}`);
     setTimeout(() => app.quit(), 1500);
