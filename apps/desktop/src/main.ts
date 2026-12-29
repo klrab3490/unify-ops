@@ -51,12 +51,20 @@ interface SetupInput {
   odooBackendKey?: string;
 }
 
-/** First launch: ask how to run (this computer or a dedicated server). */
+function parseUrl(raw: string, what: string): URL {
+  try {
+    return new URL(raw);
+  } catch {
+    throw new Error(`The ${what} isn't a valid URL.`);
+  }
+}
+
+/** First launch: ask how to run (self-hosted, a remote server, or no hosted server). */
 function runSetup(): Promise<DesktopSettings> {
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       width: 640,
-      height: 680,
+      height: 760,
       resizable: false,
       title: "Set up Unify Ops",
       webPreferences: {
@@ -67,17 +75,23 @@ function runSetup(): Promise<DesktopSettings> {
       },
     });
     ipcMain.handle("setup:save", async (_e, input: SetupInput) => {
-      const settings: DesktopSettings = { mode: input.mode === "server" ? "server" : "local" };
-      if (settings.mode === "local" && input.odooBackendUrl) {
-        const odoo = new URL(String(input.odooBackendUrl));
+      const mode = input.mode;
+      if (mode !== "self_hosted" && mode !== "remote" && mode !== "standalone") throw new Error("Choose how to run Unify Ops.");
+      const settings: DesktopSettings = { mode };
+      if (mode === "self_hosted") {
+        const raw = String(input.odooBackendUrl ?? "").trim();
+        if (!raw) throw new Error("Enter your Odoo Ops backend URL.");
+        const odoo = parseUrl(raw, "Odoo Ops backend URL");
         if (odoo.protocol !== "http:" && odoo.protocol !== "https:") throw new Error("Use an http(s):// Odoo backend URL.");
         settings.odooBackendUrl = odoo.origin;
         if (input.odooBackendKey) {
           settings.odooBackendKeyEncrypted = safeStorage.encryptString(input.odooBackendKey).toString("base64");
         }
       }
-      if (settings.mode === "server") {
-        const url = new URL(String(input.serverUrl ?? ""));
+      if (mode === "remote") {
+        const raw = String(input.serverUrl ?? "").trim();
+        if (!raw) throw new Error("Enter the server URL.");
+        const url = parseUrl(raw, "server URL");
         if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
           throw new Error("Use an https:// server URL.");
         }
@@ -105,8 +119,9 @@ async function boot(): Promise<void> {
   let backendUrl: string;
   let apiToken: string;
 
-  if (settings.mode === "local") {
+  if (settings.mode !== "remote") {
     // Start the dedicated backend on this machine, reachable only from loopback with a fresh token.
+    // Self-hosted also points it at your Odoo Ops backend; standalone runs it on its own.
     const apiPort = await freePort();
     apiToken = randomBytes(24).toString("base64url");
     backendUrl = `http://127.0.0.1:${apiPort}`;
@@ -116,8 +131,8 @@ async function boot(): Promise<void> {
         PORT: String(apiPort),
         UNIFY_API_TOKEN: apiToken,
         UNIFY_DATA_DIR: path.join(app.getPath("userData"), "data"),
-        UNIFY_LEGACY_ODOO_URL: settings.odooBackendUrl ?? "",
-        UNIFY_LEGACY_ODOO_API_KEY: decrypt(settings.odooBackendKeyEncrypted),
+        UNIFY_LEGACY_ODOO_URL: settings.mode === "self_hosted" ? (settings.odooBackendUrl ?? "") : "",
+        UNIFY_LEGACY_ODOO_API_KEY: settings.mode === "self_hosted" ? decrypt(settings.odooBackendKeyEncrypted) : "",
       }),
     );
     await waitForHttp(`${backendUrl}/api/health`);
@@ -126,7 +141,7 @@ async function boot(): Promise<void> {
     apiToken = decrypt(settings.serverTokenEncrypted);
   }
 
-  // The UI server runs locally in both modes and forwards /api calls to the backend,
+  // The UI server runs locally in every mode and forwards /api calls to the backend,
   // adding the token server-side so it never reaches the page.
   const uiPort = await freePort();
   services.push(

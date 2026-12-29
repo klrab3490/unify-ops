@@ -12,8 +12,8 @@
   label.option:has(input:checked) { border-color: #3b5bdb; box-shadow: 0 0 0 1px #3b5bdb; }
   .option strong { display: block; }
   .option span { color: #555; }
-  #server-fields, #local-fields { display: none; margin: 4px 0 12px; }
-  #server-fields.show, #local-fields.show { display: block; }
+  .fields { display: none; margin: 4px 0 12px; }
+  .fields.show { display: block; }
   input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #c8c8cc; border-radius: 8px; margin: 4px 0 10px; font: inherit; }
   button { background: #3b5bdb; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; cursor: pointer; }
   #error { color: #c92a2a; min-height: 1.5em; }
@@ -23,32 +23,37 @@
   <h1>How do you want to run Unify Ops?</h1>
   <p class="lead">You can change this later in Settings.</p>
   <form id="f">
-    <label class="option"><input type="radio" name="mode" value="local" checked />
-      <strong>This computer</strong><span>Runs everything here. Best for a single user. Keys stay on this machine.</span></label>
-    <div id="local-fields" class="show">
+    <label class="option"><input type="radio" name="mode" value="self_hosted" checked />
+      <strong>Self hosted</strong><span>Runs Unify Ops on this computer, using your own Odoo Ops backend for sign-in and setup.</span></label>
+    <div id="self_hosted-fields" class="fields show">
       <label>Odoo Ops backend URL<input type="text" name="odooBackendUrl" value="http://127.0.0.1:9000" /></label>
       <label>Odoo Ops backend API key (if set)<input type="password" name="odooBackendKey" /></label>
     </div>
-    <label class="option"><input type="radio" name="mode" value="server" />
-      <strong>Connect to a server</strong><span>Use a shared Unify Ops server, for teams.</span></label>
-    <div id="server-fields">
+    <label class="option"><input type="radio" name="mode" value="remote" />
+      <strong>Remote server</strong><span>Connects to a shared Unify Ops server, for teams.</span></label>
+    <div id="remote-fields" class="fields">
       <label>Server URL<input type="text" name="serverUrl" placeholder="https://ops.example.com" /></label>
       <label>Access token<input type="password" name="serverToken" /></label>
     </div>
+    <label class="option"><input type="radio" name="mode" value="standalone" />
+      <strong>No hosted server</strong><span>Runs everything on this computer on its own. Connect Odoo or another source inside the app. Nothing else to set up.</span></label>
     <p id="error"></p>
     <button type="submit">Continue</button>
   </form>
 <script>
   const f = document.getElementById("f");
-  const serverFields = document.getElementById("server-fields");
-  const localFields = document.getElementById("local-fields");
   f.addEventListener("change", () => {
-    serverFields.classList.toggle("show", f.mode.value === "server");
-    localFields.classList.toggle("show", f.mode.value === "local");
+    for (const el of document.querySelectorAll(".fields")) {
+      el.classList.toggle("show", el.id === f.mode.value + "-fields");
+    }
   });
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     document.getElementById("error").textContent = "";
+    if (!window.unifySetup) {
+      document.getElementById("error").textContent = "This page only works inside the Unify Ops app. Open the app to finish setup.";
+      return;
+    }
     try {
       await window.unifySetup.save({
         mode: f.mode.value,
