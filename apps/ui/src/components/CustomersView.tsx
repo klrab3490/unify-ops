@@ -50,6 +50,25 @@ function useFillWindow<T extends HTMLElement>(bottomGap: number, min = 320) {
   return { ref, height };
 }
 
+/** Odoo keeps several addresses in one field, "a@x.com;b@x.com". */
+export function splitEmails(value: string): string[] {
+  return value.split(/[;,]/).map((e) => e.trim()).filter(Boolean);
+}
+
+/** A table cell; an email column with several addresses lists them one per line, numbered. */
+function CellValue({ column, value }: { column: string; value: string }) {
+  if (!/e-?mail/i.test(column)) return <>{value}</>;
+  const emails = splitEmails(value);
+  if (emails.length < 2) return <>{emails[0] ?? value}</>;
+  return (
+    <ol className="list-decimal list-inside space-y-0.5 marker:text-slate-400">
+      {emails.map((e, i) => (
+        <li key={i} className="whitespace-nowrap">{e}</li>
+      ))}
+    </ol>
+  );
+}
+
 async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text);
@@ -275,7 +294,7 @@ export function CustomersView({ onError, onNotify = () => {} }: { onError: (msg:
                             : "text-slate-700"
                       }`}
                     >
-                      {r.row[c] || <span className="text-slate-300">–</span>}
+                      {r.row[c] ? <CellValue column={c} value={r.row[c]} /> : <span className="text-slate-300">–</span>}
                     </TableCell>
                   ))}
                   <TableCell className="px-3 py-1.5 align-top">
