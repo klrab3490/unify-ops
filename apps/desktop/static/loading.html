@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'" />
+<title>Unify Ops</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.5 system-ui, sans-serif; color: #1c1c1e; background: #f6f6f7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 0 28px; box-sizing: border-box; user-select: none; }
+  img { width: 56px; height: 56px; }
+  .spinner { width: 28px; height: 28px; border: 3px solid #d8e3e1; border-top-color: #0f766e; border-radius: 50%; animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  #status { margin: 0; color: #555; min-height: 1.5em; }
+  .hint { margin: 0; color: #888; font-size: 12px; }
+</style>
+</head>
+<body>
+  <img src="icon.png" alt="" />
+  <div class="spinner" role="progressbar" aria-label="Starting"></div>
+  <h1>Waiting for servers to start up…</h1>
+  <p id="status" aria-live="polite">Starting Unify Ops</p>
+  <p class="hint">The first start after installing can take a minute.</p>
+</body>
+</html>
