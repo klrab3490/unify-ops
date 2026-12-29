@@ -89,6 +89,16 @@ export async function clientEntries(odoo: OdooPage, roles: Record<string, Role> 
   });
 }
 
+/** Applies Client or Vendor as set in Unify Ops on top of what Odoo says. */
+export function withRoles(entries: ClientEntry[], roles: Record<string, Role>): ClientEntry[] {
+  return entries.map((e) => {
+    const set = ROLES.includes(roles[String(e.id)] as Role) ? roles[String(e.id)] : undefined;
+    return set
+      ? { ...e, row: { ...e.row, "Client or Vendor": set }, role_set: true }
+      : { ...e, row: { ...e.row, "Client or Vendor": e.odoo_role }, role_set: false };
+  });
+}
+
 export function filterByRole(entries: ClientEntry[], kind: ClientKind): ClientEntry[] {
   if (kind === "all") return entries;
   const want = kind === "client" ? "Client" : "Vendor";
@@ -101,7 +111,7 @@ export async function clientRows(odoo: OdooPage, kind: ClientKind, roles: Record
 }
 
 /** Client or Vendor as set in Unify Ops, per source; Odoo isn't changed. */
-class RoleStore {
+export class RoleStore {
   private readonly file: string;
   private queue: Promise<unknown> = Promise.resolve();
   constructor(dataDir: string, sourceId: string) {
@@ -212,13 +222,7 @@ export async function registerClientPages(app: FastifyInstance, deps: PageDeps):
       // Odoo's data is stored like other pages; roles set here are applied on top, so they show at once.
       const roles = await roleStore(sourceId).read();
       const base = await deps.cached(req, reply, "clients:all", () => clientEntries(odoo));
-      const entries = filterByRole(
-        base.map((e) => {
-          const set = ROLES.includes(roles[String(e.id)] as Role) ? roles[String(e.id)] : undefined;
-          return set ? { ...e, row: { ...e.row, "Client or Vendor": set }, role_set: true } : { ...e, row: { ...e.row, "Client or Vendor": e.odoo_role }, role_set: false };
-        }),
-        kind,
-      );
+      const entries = filterByRole(withRoles(base, roles), kind);
       if (format === "json") {
         const limit = req.query.limit ? Math.max(1, Number(req.query.limit) || 0) : entries.length;
         return { columns: CLIENT_COLUMNS, roles: ROLES, total: entries.length, rows: entries.slice(0, limit) };
