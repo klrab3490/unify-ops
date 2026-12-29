@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { RefreshCw, Send, RotateCcw, Database, LogOut } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { fetchFetchAllStatus, fetchSourceCompany, type LastRefresh } from "@/lib/api";
 import { useDataSources } from "@/lib/data-sources";
 import { SetupUserPublic } from "@/types/setup";
@@ -218,6 +219,8 @@ export function Navbar({
             </Button>
           )}
 
+          <ThemeToggle />
+
           <Button
             type="button"
             onClick={onRefresh}
@@ -234,7 +237,7 @@ export function Navbar({
                     <>
                       Last: {formatLastRefresh(shownLast.value.finished_at, now)}
                       {shownLast.value.failed ? (
-                        <span className="text-amber-200"> · {shownLast.value.failed} failed</span>
+                        <span className="text-[#fde68a]"> · {shownLast.value.failed} failed</span>
                       ) : null}
                     </>
                   ) : (

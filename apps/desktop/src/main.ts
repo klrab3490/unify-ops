@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell, type MenuItemConstructorOptions } from "electron";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { freePort, logsDir, resourcesDir, serviceLogPath, startNodeService, waitForService } from "./processes";
@@ -26,6 +26,11 @@ if (!app.requestSingleInstanceLock()) {
 
 const APP_ICON_PATH = path.join(__dirname, "..", "static", "icon.png");
 
+/** Window background before a page paints, matching the computer's light or dark setting. */
+function windowBackground(): string {
+  return nativeTheme.shouldUseDarkColors ? "#0d1220" : "#f6f6f7";
+}
+
 function createAppWindow(url: string, show = true): BrowserWindow {
   const win = new BrowserWindow({
     show,
@@ -35,6 +40,7 @@ function createAppWindow(url: string, show = true): BrowserWindow {
     minHeight: 640,
     title: "Unify Ops",
     icon: APP_ICON_PATH,
+    backgroundColor: windowBackground(),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   // External links open in the default browser, not inside the app.
@@ -111,6 +117,7 @@ function runSetup(current: DesktopSettings | null): Promise<DesktopSettings | nu
       resizable: false,
       title: current ? "Change Settings" : "Set up Unify Ops",
       icon: APP_ICON_PATH,
+      backgroundColor: windowBackground(),
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
         contextIsolation: true,
@@ -209,7 +216,7 @@ function showLoading(): void {
     fullscreenable: false,
     title: "Unify Ops",
     icon: APP_ICON_PATH,
-    backgroundColor: "#f6f6f7",
+    backgroundColor: windowBackground(),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   loadingWindow.setMenuBarVisibility(false);
