@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { RefreshCw, Send, RotateCcw, Database, LogOut } from "lucide-react";
-import { fetchSourceCompany } from "@/lib/api";
+import { fetchFetchAllStatus, fetchSourceCompany, type LastRefresh } from "@/lib/api";
 import { useDataSources } from "@/lib/data-sources";
 import { SetupUserPublic } from "@/types/setup";
 import { SourceCompany } from "@/types/data-sources";
@@ -21,6 +21,33 @@ interface NavbarProps {
   failedCount?: number;
   /** Shown on the Refresh button while every tab's data is being fetched, e.g. "Fetching 7 of 23…". */
   refreshLabel?: string | null;
+  /** Goes up each time a fetch-everything run finishes, so the "last refreshed" time is read again. */
+  refreshVersion?: number;
+}
+
+/** "just now", "12 min ago", "today, 10:42", "yesterday, 08:00", "27 Dec, 08:00". */
+export function formatLastRefresh(iso: string, now: number): string {
+  const t = new Date(iso);
+  const mins = Math.floor((now - t.getTime()) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const time = t.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  const dayOf = new Date(t);
+  dayOf.setHours(0, 0, 0, 0);
+  const days = Math.round((day.getTime() - dayOf.getTime()) / 86_400_000);
+  if (days === 0) return `today, ${time}`;
+  if (days === 1) return `yesterday, ${time}`;
+  const date = t.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(t.getFullYear() !== day.getFullYear() ? { year: "numeric" } : {}) });
+  return `${date}, ${time}`;
+}
+
+function lastRefreshTitle(last: LastRefresh): string {
+  const how = last.source === "manual" ? "Refresh all data" : "the daily auto-fetch";
+  const when = new Date(last.finished_at).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
+  const items = `${last.ok} item${last.ok === 1 ? "" : "s"} fetched`;
+  return `Last fetched ${when} by ${how}: ${items}${last.failed ? `, ${last.failed} couldn't be fetched (those pages show their previous copy)` : ""}.`;
 }
 
 export function Navbar({
@@ -34,6 +61,7 @@ export function Navbar({
   isRetrying,
   failedCount = 0,
   refreshLabel = null,
+  refreshVersion = 0,
 }: NavbarProps) {
   const { active, sources, loaded, openDialog } = useDataSources();
   // The company the connected Odoo account belongs to (its name and logo from Odoo).
@@ -51,6 +79,26 @@ export function Navbar({
     };
   }, [activeId]);
   const shownCompany = activeId ? company : null;
+
+  // When every tab's data was last fetched for this source; read again after each run.
+  const [last, setLast] = useState<{ sourceId: string; value: LastRefresh | null } | null>(null);
+  useEffect(() => {
+    if (!activeId) return;
+    let ignore = false;
+    fetchFetchAllStatus()
+      .then((st) => !ignore && setLast({ sourceId: activeId, value: st.last ?? null }))
+      .catch(() => undefined);
+    return () => {
+      ignore = true;
+    };
+  }, [activeId, refreshVersion]);
+  const shownLast = activeId && last?.sourceId === activeId ? last : null;
+  // Keeps "12 min ago" current.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
 
   return (
     <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-200/80">
@@ -170,16 +218,33 @@ export function Navbar({
             </Button>
           )}
 
-          <Button
-            type="button"
-            onClick={onRefresh}
-            disabled={isLoading || !!refreshLabel}
-            className="ml-1"
-            title="Fetch every tab's data from Odoo"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading || refreshLabel ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline" aria-live="polite">{refreshLabel ?? (isLoading ? "Refreshing…" : "Refresh all data")}</span>
-          </Button>
+          <div className="ml-1 flex flex-col items-end gap-0.5">
+            <Button
+              type="button"
+              onClick={onRefresh}
+              disabled={isLoading || !!refreshLabel}
+              className="h-8"
+              title="Fetch every tab's data from Odoo"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading || refreshLabel ? "animate-spin" : ""}`} />
+              <span className="hidden sm:inline" aria-live="polite">{refreshLabel ?? (isLoading ? "Refreshing…" : "Refresh all data")}</span>
+            </Button>
+            {shownLast && (
+              <span
+                className={`text-[11px] leading-none whitespace-nowrap ${shownLast.value?.failed ? "text-amber-700" : "text-slate-500"}`}
+                title={shownLast.value ? lastRefreshTitle(shownLast.value) : "Every tab's data hasn't been fetched yet. Use Refresh all data."}
+              >
+                {shownLast.value ? (
+                  <>
+                    Last refreshed {formatLastRefresh(shownLast.value.finished_at, now)}
+                    {shownLast.value.failed ? ` · ${shownLast.value.failed} failed` : ""}
+                  </>
+                ) : (
+                  "Not refreshed yet"
+                )}
+              </span>
+            )}
+          </div>
         </nav>
       </div>
     </header>

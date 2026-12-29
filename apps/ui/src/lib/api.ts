@@ -642,8 +642,20 @@ export async function refreshAllStoredData(): Promise<void> {
   await fetch(`${API_BASE}/api/stored-data`, { method: "DELETE" });
 }
 
+/** When every tab's data was last fetched for the source in use. */
+export interface LastRefresh {
+  finished_at: string;
+  started_at: string | null;
+  /** manual = Refresh all data; scheduled / startup_catchup = the daily auto-fetch. */
+  source: "manual" | "scheduled" | "startup_catchup" | null;
+  ok: number;
+  failed: number;
+}
+
 /** Progress of a fetch-everything run (Refresh button or the daily auto-fetch). */
 export interface FetchAllStatus {
+  /** The last finished run for the source in use (kept across restarts); null before the first. */
+  last?: LastRefresh | null;
   running: boolean;
   source: "manual" | "scheduled" | "startup_catchup" | null;
   started_at: string | null;
