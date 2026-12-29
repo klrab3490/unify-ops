@@ -76,15 +76,86 @@ export function personalize(template: string, companyName: string): string {
   return template.replace(/\{company\}/gi, companyName);
 }
 
+const WRAP_OPEN = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f2937;">';
+
 /** Plain text as typed → simple HTML: blank lines start paragraphs, single line breaks stay. */
-export function bodyHtml(body: string, companyName: string): string {
-  const paragraphs = personalize(body, companyName)
+function textToHtml(body: string): string {
+  return body
     .replace(/\r\n?/g, "\n")
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean)
-    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br/>")}</p>`);
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f2937;">${paragraphs.join("")}</div>`;
+    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br/>")}</p>`)
+    .join("");
+}
+
+/** Plain text as typed → the email's HTML, with the company's name in. */
+export function bodyHtml(body: string, companyName: string): string {
+  return `${WRAP_OPEN}${textToHtml(personalize(body, companyName))}</div>`;
+}
+
+/** Formatting the message editor makes; with links, everything an email here may carry. */
+const SIMPLE_TAG = /^<(\/?)(p|div|br|strong|b|em|i|u|s|ul|ol|li|blockquote)\s*\/?>$/i;
+const LINK_OPEN = /^<a\s+href="((?:https?:\/\/|mailto:)[^"<>\s]+)"\s*>$/i;
+
+/**
+ * Keeps only the formatting above. Tags are rebuilt from the allowlist (no attributes but a
+ * link's https/mailto href); anything else, tag or not, is shown as text. Entities in text are
+ * kept, stray < and > are escaped. Unclosed tags are closed at the end.
+ */
+export function sanitizeEmailHtml(html: string): string {
+  const out: string[] = [];
+  const open: string[] = [];
+  for (const token of html.split(/(<[^<>]*>)/)) {
+    if (!token) continue;
+    if (!token.startsWith("<")) {
+      out.push(token.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/&(?!#?[a-z0-9]+;)/gi, "&amp;"));
+      continue;
+    }
+    const simple = SIMPLE_TAG.exec(token);
+    const link = LINK_OPEN.exec(token);
+    if (simple) {
+      const closing = simple[1] === "/";
+      const tag = simple[2]!.toLowerCase();
+      if (tag === "br") out.push("<br/>");
+      else if (!closing) {
+        out.push(`<${tag}>`);
+        open.push(tag);
+      } else if (open.includes(tag)) {
+        // Close anything left open inside it first, so the result always nests.
+        while (open.length) {
+          const t = open.pop()!;
+          out.push(`</${t}>`);
+          if (t === tag) break;
+        }
+      }
+    } else if (link) {
+      out.push(`<a href="${link[1]!.replace(/&(?!amp;)/g, "&amp;")}" target="_blank" rel="noopener">`);
+      open.push("a");
+    } else if (/^<\/a\s*>$/i.test(token)) {
+      if (open.includes("a")) {
+        while (open.length) {
+          const t = open.pop()!;
+          out.push(`</${t}>`);
+          if (t === "a") break;
+        }
+      }
+    } else {
+      out.push(escapeHtml(token));
+    }
+  }
+  while (open.length) out.push(`</${open.pop()}>`);
+  return out.join("");
+}
+
+/** Whether formatted HTML has any words in it (not just empty lines and spaces). */
+export function htmlHasText(html: string): boolean {
+  return html.replace(/<[^>]*>/g, "").replace(/&nbsp;|&#160;|\s/gi, "").length > 0;
+}
+
+/** The checked message HTML → the email's HTML, with the company's name (escaped) in. */
+export function messageHtml(html: string, companyName: string): string {
+  return `${WRAP_OPEN}${html.replace(/\{company\}/gi, () => escapeHtml(companyName))}</div>`;
 }
 
 /** Odoo's mail.mail state → what the campaign shows. */
@@ -159,7 +230,10 @@ class BadRequest extends Error {}
 
 interface SendBody {
   subject?: unknown;
+  /** Plain text (blank lines start paragraphs). */
   body?: unknown;
+  /** Formatted message from the editor; only simple formatting is kept. Used instead of body. */
+  body_html?: unknown;
   attachments?: unknown;
   recipients?: unknown;
   confirm_count?: unknown;
@@ -168,7 +242,8 @@ interface SendBody {
 
 interface ValidSend {
   subject: string;
-  body: string;
+  /** The message as checked HTML, before {company} is filled in. */
+  html: string;
   attachments: { name: string; content_base64: string; mimetype?: string }[];
   recipients: { partner_id: number; to: string[]; cc: string[] }[];
   scheduled_at: string | null;
@@ -184,11 +259,12 @@ function emails(v: unknown, what: string): string[] {
 
 export function validateSend(b: SendBody, now = Date.now()): ValidSend {
   const subject = text(b.subject);
-  const body = typeof b.body === "string" ? b.body : "";
   if (!subject) throw new BadRequest("Enter a subject.");
   if (subject.length > 250) throw new BadRequest("Keep the subject under 250 characters.");
-  if (!body.trim()) throw new BadRequest("Write the email's message.");
-  if (body.length > 50_000) throw new BadRequest("The message is too long (50,000 characters at most).");
+  const raw = typeof b.body_html === "string" ? b.body_html : typeof b.body === "string" ? b.body : "";
+  if (raw.length > 200_000) throw new BadRequest("The message is too long.");
+  const html = typeof b.body_html === "string" ? sanitizeEmailHtml(b.body_html) : textToHtml(raw);
+  if (!htmlHasText(html)) throw new BadRequest("Write the email's message.");
 
   if (!Array.isArray(b.recipients) || !b.recipients.length) throw new BadRequest("Choose at least one company to email.");
   if (b.recipients.length > MAX_RECIPIENTS) throw new BadRequest(`Send to at most ${MAX_RECIPIENTS} companies at a time.`);
@@ -235,7 +311,7 @@ export function validateSend(b: SendBody, now = Date.now()): ValidSend {
     if (t > now + MAX_SCHEDULE_AHEAD_MS) throw new BadRequest("Schedule it within the next year.");
     scheduled_at = new Date(t).toISOString();
   }
-  return { subject, body, attachments, recipients, scheduled_at };
+  return { subject, html, attachments, recipients, scheduled_at };
 }
 
 /** Creates one email per company, in order, recording each result as it goes. */
@@ -244,7 +320,7 @@ async function runCampaign(odoo: OdooPage, store: CampaignStore, c: Campaign, se
     try {
       const sent = await odoo.sendEmail({
         subject: personalize(send.subject, r.name),
-        body_html: bodyHtml(send.body, r.name),
+        body_html: messageHtml(send.html, r.name),
         email_to: r.to.join(", "),
         email_cc: r.cc.length ? r.cc.join(", ") : undefined,
         attachment_ids: attachmentIds.length ? attachmentIds : undefined,

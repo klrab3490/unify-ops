@@ -6,7 +6,7 @@ import path from "node:path";
 import Fastify from "fastify";
 import { TempStore } from "../cache.ts";
 import { makePageDeps, type OdooPage, type Rec } from "./odoo.ts";
-import { bodyHtml, registerBulkEmailPages, statusFromMail, validateSend, type Campaign } from "./bulk-email.ts";
+import { bodyHtml, messageHtml, registerBulkEmailPages, sanitizeEmailHtml, statusFromMail, validateSend, type Campaign } from "./bulk-email.ts";
 
 const companies: Rec[] = [
   { id: 10, name: "Seaview Hotel FZE", email: "accounts@seaview.example; ap@seaview.example" },
@@ -91,6 +91,34 @@ test("the message becomes simple HTML with the company's name, escaped", () => {
     bodyHtml("Hi {company},\n\nLine one\nline <two>", "A & B"),
     '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f2937;"><p>Hi A &amp; B,</p><p>Line one<br/>line &lt;two&gt;</p></div>',
   );
+});
+
+test("a formatted message keeps bold, italic, lists and links, and nothing else", () => {
+  assert.equal(
+    sanitizeEmailHtml('<div>Dear <b>{company}</b>,</div><div><br></div><div><i>Closed</i> on <u>1 Jan</u> &amp; <s>2</s></div><ul><li>One</li><li><strong>Two</strong></li></ul><ol><li><em>x</em></li></ol><p>See <a href="https://obaidgases.com/x?a=1&b=2">site</a> or <a href="mailto:info@x.com">mail</a></p>'),
+    '<div>Dear <b>{company}</b>,</div><div><br/></div><div><i>Closed</i> on <u>1 Jan</u> &amp; <s>2</s></div><ul><li>One</li><li><strong>Two</strong></li></ul><ol><li><em>x</em></li></ol><p>See <a href="https://obaidgases.com/x?a=1&amp;b=2" target="_blank" rel="noopener">site</a> or <a href="mailto:info@x.com" target="_blank" rel="noopener">mail</a></p>',
+  );
+  // Scripts, handlers, styles, other tags and javascript: links come out as harmless text.
+  const evil = sanitizeEmailHtml('<script>alert(1)</script><b onclick="x()">hi</b><img src=x onerror=alert(1)><a href="javascript:alert(1)">l</a><span style="color:red">s</span><iframe src="//e"></iframe>');
+  assert.ok(!/<(script|img|iframe|span)\b/i.test(evil), evil);
+  assert.ok(!/<b\s/i.test(evil) && !/href="javascript/i.test(evil), evil);
+  assert.ok(evil.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "shown as text, not dropped silently");
+  // Always nests: stray closers ignored, unclosed tags closed, a stray < is text.
+  assert.equal(sanitizeEmailHtml("<b>bold <i>both</b> plain</i> 1 < 2"), "<b>bold <i>both</i></b> plain 1 &lt; 2");
+  assert.equal(sanitizeEmailHtml("<ul><li>open"), "<ul><li>open</li></ul>");
+});
+
+test("the company's name goes into a formatted message escaped", () => {
+  assert.equal(
+    messageHtml("<p>Dear <b>{company}</b>,</p>", "A & <B>"),
+    '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f2937;"><p>Dear <b>A &amp; &lt;B&gt;</b>,</p></div>',
+  );
+});
+
+test("a formatted message must have words in it", () => {
+  assert.throws(() => validateSend(send({ body: undefined, body_html: "<div><br></div><p>&nbsp; </p>" })), /Write the email's message/);
+  assert.equal(validateSend(send({ body: undefined, body_html: "<p><b>Hi</b><script>x</script></p>" })).html, "<p><b>Hi</b>&lt;script&gt;x&lt;/script&gt;</p>");
+  assert.equal(validateSend(send({ body: "Hi\n\nthere" })).html, "<p>Hi</p><p>there</p>", "plain text still works");
 });
 
 test("Odoo's mail states map to what a send shows", () => {
