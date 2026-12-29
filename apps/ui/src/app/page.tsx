@@ -591,6 +591,7 @@ export default function DashboardPage() {
       <Navbar
         onRefresh={() => void refreshEverything()}
         refreshLabel={fetchAll ? (fetchAll.total ? `Fetching ${Math.min(fetchAll.done, fetchAll.total)} of ${fetchAll.total}…` : "Fetching…") : null}
+        refreshVersion={dataVersion}
         onFlushQueue={handleFlushQueue}
         onRetryFailed={handleRetryFailed}
         signedInUser={loginRequired ? signedInUser : null}
