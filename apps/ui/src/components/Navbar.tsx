@@ -218,33 +218,32 @@ export function Navbar({
             </Button>
           )}
 
-          <div className="ml-1 flex flex-col items-end gap-0.5">
-            <Button
-              type="button"
-              onClick={onRefresh}
-              disabled={isLoading || !!refreshLabel}
-              className="h-8"
-              title="Fetch every tab's data from Odoo"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading || refreshLabel ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline" aria-live="polite">{refreshLabel ?? (isLoading ? "Refreshing…" : "Refresh all data")}</span>
-            </Button>
-            {shownLast && (
-              <span
-                className={`text-[11px] leading-none whitespace-nowrap ${shownLast.value?.failed ? "text-amber-700" : "text-slate-500"}`}
-                title={shownLast.value ? lastRefreshTitle(shownLast.value) : "Every tab's data hasn't been fetched yet. Use Refresh all data."}
-              >
-                {shownLast.value ? (
-                  <>
-                    Last refreshed {formatLastRefresh(shownLast.value.finished_at, now)}
-                    {shownLast.value.failed ? ` · ${shownLast.value.failed} failed` : ""}
-                  </>
-                ) : (
-                  "Not refreshed yet"
-                )}
-              </span>
-            )}
-          </div>
+          <Button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoading || !!refreshLabel}
+            className="ml-1 h-auto min-h-9 py-1.5 disabled:opacity-80"
+            title={`Fetch every tab's data from Odoo${shownLast ? `\n\n${shownLast.value ? lastRefreshTitle(shownLast.value) : "Not fetched yet."}` : ""}`}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isLoading || refreshLabel ? "animate-spin" : ""}`} />
+            <span className="hidden sm:flex flex-col items-start text-left leading-tight">
+              <span aria-live="polite">{refreshLabel ?? (isLoading ? "Refreshing…" : "Refresh all data")}</span>
+              {shownLast && (
+                <span className="text-[10.5px] font-normal opacity-80 whitespace-nowrap">
+                  {shownLast.value ? (
+                    <>
+                      Last: {formatLastRefresh(shownLast.value.finished_at, now)}
+                      {shownLast.value.failed ? (
+                        <span className="text-amber-200"> · {shownLast.value.failed} failed</span>
+                      ) : null}
+                    </>
+                  ) : (
+                    "Not refreshed yet"
+                  )}
+                </span>
+              )}
+            </span>
+          </Button>
         </nav>
       </div>
     </header>
