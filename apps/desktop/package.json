@@ -12,10 +12,11 @@
   "main": "dist/main.cjs",
   "scripts": {
     "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/main.cjs && esbuild src/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload.cjs",
-    "start": "pnpm build && electron .",
+    "build:bundled": "pnpm --dir ../.. --filter \"@unify-ops/server...\" --filter \"@unify-ops/ui...\" build && pnpm prepare-resources",
+    "start": "pnpm build:bundled && pnpm build && electron .",
     "typecheck": "tsc --noEmit",
     "prepare-resources": "node scripts/prepare-resources.mjs",
-    "dist": "pnpm build && pnpm prepare-resources && electron-builder"
+    "dist": "pnpm build:bundled && pnpm build && electron-builder"
   },
   "devDependencies": {
     "@types/node": "^26",
