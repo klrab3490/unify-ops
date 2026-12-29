@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell, type UtilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, type MenuItemConstructorOptions, type UtilityProcess } from "electron";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { freePort, resourcesDir, startNodeService, waitForHttp } from "./processes";
@@ -11,6 +11,7 @@ app.setName("Unify Ops");
 
 const services: UtilityProcess[] = [];
 let uiUrl: string | null = null;
+let booting = false;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -60,14 +61,55 @@ function parseUrl(raw: string, what: string): URL {
   }
 }
 
-/** First launch: ask how to run (self-hosted, a remote server, or no hosted server). */
-function runSetup(): Promise<DesktopSettings> {
+/** Builds settings from the setup form. A secret left empty is kept when the mode and address are unchanged. */
+function settingsFromInput(input: SetupInput, current: DesktopSettings | null): DesktopSettings {
+  const mode = input.mode;
+  if (mode !== "self_hosted" && mode !== "remote" && mode !== "standalone") throw new Error("Choose how to run Unify Ops.");
+  const settings: DesktopSettings = { mode };
+  if (mode === "self_hosted") {
+    const raw = String(input.odooBackendUrl ?? "").trim();
+    if (!raw) throw new Error("Enter your Odoo Ops backend URL.");
+    const odoo = parseUrl(raw, "Odoo Ops backend URL");
+    if (odoo.protocol !== "http:" && odoo.protocol !== "https:") throw new Error("Use an http(s):// Odoo backend URL.");
+    settings.odooBackendUrl = odoo.origin;
+    if (input.odooBackendKey) {
+      settings.odooBackendKeyEncrypted = safeStorage.encryptString(input.odooBackendKey).toString("base64");
+    } else if (current?.mode === "self_hosted" && current.odooBackendUrl === settings.odooBackendUrl) {
+      settings.odooBackendKeyEncrypted = current.odooBackendKeyEncrypted;
+    }
+  }
+  if (mode === "remote") {
+    const raw = String(input.serverUrl ?? "").trim();
+    if (!raw) throw new Error("Enter the server URL.");
+    const url = parseUrl(raw, "server URL");
+    if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+      throw new Error("Use an https:// server URL.");
+    }
+    settings.serverUrl = url.origin;
+    if (input.serverToken) {
+      settings.serverTokenEncrypted = safeStorage.encryptString(input.serverToken).toString("base64");
+    } else if (current?.mode === "remote" && current.serverUrl === settings.serverUrl) {
+      settings.serverTokenEncrypted = current.serverTokenEncrypted;
+    }
+  }
+  return settings;
+}
+
+let setupWindow: BrowserWindow | null = null;
+
+/**
+ * Shows the setup screen. With no current settings it is first-run setup; with them it is
+ * "Change Settings", prefilled (secrets never leave this process). Resolves with the saved
+ * settings, or null if the window was closed without saving.
+ */
+function runSetup(current: DesktopSettings | null): Promise<DesktopSettings | null> {
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       width: 640,
-      height: 760,
+      height: 800,
       resizable: false,
-      title: "Set up Unify Ops",
+      title: current ? "Change Settings" : "Set up Unify Ops",
+      icon: APP_ICON_PATH,
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
         contextIsolation: true,
@@ -75,39 +117,78 @@ function runSetup(): Promise<DesktopSettings> {
         nodeIntegration: false,
       },
     });
+    setupWindow = win;
+    let saved: DesktopSettings | null = null;
+    ipcMain.handle("setup:current", () =>
+      current
+        ? {
+            mode: current.mode,
+            serverUrl: current.serverUrl ?? "",
+            odooBackendUrl: current.odooBackendUrl ?? "",
+            hasServerToken: Boolean(current.serverTokenEncrypted),
+            hasOdooBackendKey: Boolean(current.odooBackendKeyEncrypted),
+          }
+        : null,
+    );
     ipcMain.handle("setup:save", async (_e, input: SetupInput) => {
-      const mode = input.mode;
-      if (mode !== "self_hosted" && mode !== "remote" && mode !== "standalone") throw new Error("Choose how to run Unify Ops.");
-      const settings: DesktopSettings = { mode };
-      if (mode === "self_hosted") {
-        const raw = String(input.odooBackendUrl ?? "").trim();
-        if (!raw) throw new Error("Enter your Odoo Ops backend URL.");
-        const odoo = parseUrl(raw, "Odoo Ops backend URL");
-        if (odoo.protocol !== "http:" && odoo.protocol !== "https:") throw new Error("Use an http(s):// Odoo backend URL.");
-        settings.odooBackendUrl = odoo.origin;
-        if (input.odooBackendKey) {
-          settings.odooBackendKeyEncrypted = safeStorage.encryptString(input.odooBackendKey).toString("base64");
-        }
-      }
-      if (mode === "remote") {
-        const raw = String(input.serverUrl ?? "").trim();
-        if (!raw) throw new Error("Enter the server URL.");
-        const url = parseUrl(raw, "server URL");
-        if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
-          throw new Error("Use an https:// server URL.");
-        }
-        settings.serverUrl = url.origin;
-        if (input.serverToken) {
-          settings.serverTokenEncrypted = safeStorage.encryptString(input.serverToken).toString("base64");
-        }
-      }
-      saveSettings(settings);
-      ipcMain.removeHandler("setup:save");
-      resolve(settings);
+      saved = settingsFromInput(input, current);
+      saveSettings(saved);
       win.close();
+    });
+    win.on("closed", () => {
+      ipcMain.removeHandler("setup:current");
+      ipcMain.removeHandler("setup:save");
+      setupWindow = null;
+      resolve(saved);
     });
     void win.loadFile(path.join(__dirname, "..", "static", "setup.html"));
   });
+}
+
+/** Menu item: reopen setup with the current settings; saving restarts the app with the new ones. */
+async function changeSettings(): Promise<void> {
+  if (setupWindow) {
+    setupWindow.focus();
+    return;
+  }
+  const saved = await runSetup(loadSettings());
+  if (!saved) return;
+  app.relaunch();
+  app.quit();
+}
+
+function installMenu(): void {
+  const changeItem: MenuItemConstructorOptions = { label: "Change Settings…", click: () => void changeSettings() };
+  const template: MenuItemConstructorOptions[] =
+    process.platform === "darwin"
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: "about" },
+              { type: "separator" },
+              { ...changeItem, accelerator: "Cmd+," },
+              { type: "separator" },
+              { role: "services" },
+              { type: "separator" },
+              { role: "hide" },
+              { role: "hideOthers" },
+              { role: "unhide" },
+              { type: "separator" },
+              { role: "quit" },
+            ],
+          },
+          { role: "editMenu" },
+          { role: "viewMenu" },
+          { role: "windowMenu" },
+        ]
+      : [
+          { label: "File", submenu: [{ ...changeItem, accelerator: "Ctrl+," }, { type: "separator" }, { role: "quit" }] },
+          { role: "editMenu" },
+          { role: "viewMenu" },
+          { role: "windowMenu" },
+        ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 function decrypt(value: string | undefined): string {
@@ -115,7 +196,14 @@ function decrypt(value: string | undefined): string {
 }
 
 async function boot(): Promise<void> {
-  const settings = loadSettings() ?? (await runSetup());
+  // No window is open between saving first-run setup and the app window appearing; don't quit then.
+  booting = true;
+  const settings = loadSettings() ?? (await runSetup(null));
+  if (!settings) {
+    // First-run setup closed without saving.
+    app.quit();
+    return;
+  }
   const res = resourcesDir();
   let backendUrl: string;
   let apiToken: string;
@@ -164,7 +252,9 @@ async function boot(): Promise<void> {
     });
   }
 
+  installMenu();
   const mainWindow = createAppWindow(uiUrl);
+  booting = false;
   void checkForUpdates(mainWindow);
   if (process.env.UNIFY_SMOKE_TEST) {
     console.log(`SMOKE_OK ${uiUrl} backend=${backendUrl}`);
@@ -173,7 +263,9 @@ async function boot(): Promise<void> {
 }
 
 let quitting = false;
-app.on("window-all-closed", () => app.quit());
+app.on("window-all-closed", () => {
+  if (!booting) app.quit();
+});
 app.on("before-quit", () => {
   quitting = true;
   for (const svc of services) svc.kill();

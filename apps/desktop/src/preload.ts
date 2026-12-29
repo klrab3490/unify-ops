@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("unifySetup", {
+  /** The saved settings without secrets, or null on first-run setup. */
+  current: () => ipcRenderer.invoke("setup:current"),
   save: (input: {
     mode: "self_hosted" | "remote" | "standalone";
     serverUrl?: string;
