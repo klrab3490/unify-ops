@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, type MenuItemConstructorOptions, type UtilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, type MenuItemConstructorOptions } from "electron";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { freePort, resourcesDir, startNodeService, waitForHttp } from "./processes";
+import { freePort, logsDir, resourcesDir, serviceLogPath, startNodeService, waitForService } from "./processes";
 import { loadSettings, saveSettings, type DesktopSettings } from "./settings";
 import { checkForUpdates } from "./updates";
 
@@ -9,7 +9,7 @@ import { checkForUpdates } from "./updates";
 if (process.env.UNIFY_USER_DATA_DIR) app.setPath("userData", process.env.UNIFY_USER_DATA_DIR);
 app.setName("Unify Ops");
 
-const services: UtilityProcess[] = [];
+const services: ReturnType<typeof startNodeService>[] = [];
 let uiUrl: string | null = null;
 let booting = false;
 
@@ -26,8 +26,9 @@ if (!app.requestSingleInstanceLock()) {
 
 const APP_ICON_PATH = path.join(__dirname, "..", "static", "icon.png");
 
-function createAppWindow(url: string): BrowserWindow {
+function createAppWindow(url: string, show = true): BrowserWindow {
   const win = new BrowserWindow({
+    show,
     width: 1440,
     height: 920,
     minWidth: 1024,
@@ -195,6 +196,45 @@ function decrypt(value: string | undefined): string {
   return value ? safeStorage.decryptString(Buffer.from(value, "base64")) : "";
 }
 
+let loadingWindow: BrowserWindow | null = null;
+
+/** Small window with a spinner while the background servers start, so the app visibly is starting. */
+function showLoading(): void {
+  loadingWindow = new BrowserWindow({
+    width: 440,
+    height: 300,
+    resizable: false,
+    minimizable: true,
+    maximizable: false,
+    fullscreenable: false,
+    title: "Unify Ops",
+    icon: APP_ICON_PATH,
+    backgroundColor: "#f6f6f7",
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  loadingWindow.setMenuBarVisibility(false);
+  // Closing it while starting means "never mind": quit instead of opening the app later.
+  loadingWindow.on("close", () => {
+    if (loadingWindow) app.quit();
+  });
+  void loadingWindow.loadFile(path.join(__dirname, "..", "static", "loading.html"));
+}
+
+function setLoadingStatus(text: string): void {
+  const win = loadingWindow;
+  if (!win || win.isDestroyed()) return;
+  const js = `document.getElementById("status").textContent = ${JSON.stringify(text)};`;
+  const run = () => void win.webContents.executeJavaScript(js).catch(() => {});
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", run);
+  else run();
+}
+
+function closeLoading(): void {
+  const win = loadingWindow;
+  loadingWindow = null;
+  if (win && !win.isDestroyed()) win.close();
+}
+
 async function boot(): Promise<void> {
   // No window is open between saving first-run setup and the app window appearing; don't quit then.
   booting = true;
@@ -204,6 +244,7 @@ async function boot(): Promise<void> {
     app.quit();
     return;
   }
+  showLoading();
   const res = resourcesDir();
   let backendUrl: string;
   let apiToken: string;
@@ -214,17 +255,17 @@ async function boot(): Promise<void> {
     const apiPort = await freePort();
     apiToken = randomBytes(24).toString("base64url");
     backendUrl = `http://127.0.0.1:${apiPort}`;
-    services.push(
-      startNodeService("unify-server", path.join(res, "server", "server.mjs"), {
+    setLoadingStatus("Starting the data server");
+    const server = startNodeService("unify-server", path.join(res, "server", "server.mjs"), {
         HOST: "127.0.0.1",
         PORT: String(apiPort),
         UNIFY_API_TOKEN: apiToken,
         UNIFY_DATA_DIR: path.join(app.getPath("userData"), "data"),
         UNIFY_LEGACY_ODOO_URL: settings.mode === "self_hosted" ? (settings.odooBackendUrl ?? "") : "",
         UNIFY_LEGACY_ODOO_API_KEY: settings.mode === "self_hosted" ? decrypt(settings.odooBackendKeyEncrypted) : "",
-      }),
-    );
-    await waitForHttp(`${backendUrl}/api/health`);
+    });
+    services.push(server);
+    await waitForService(server, `${backendUrl}/api/health`);
   } else {
     backendUrl = settings.serverUrl!;
     apiToken = decrypt(settings.serverTokenEncrypted);
@@ -232,28 +273,37 @@ async function boot(): Promise<void> {
 
   // The UI server runs locally in every mode and forwards /api calls to the backend,
   // adding the token server-side so it never reaches the page.
+  setLoadingStatus("Starting the app screen");
   const uiPort = await freePort();
-  services.push(
-    startNodeService("unify-ui", path.join(res, "ui", "apps", "ui", "server.js"), {
-      HOSTNAME: "127.0.0.1",
-      PORT: String(uiPort),
-      BACKEND_URL: backendUrl,
-      UNIFY_API_TOKEN: apiToken,
-    }),
-  );
+  const ui = startNodeService("unify-ui", path.join(res, "ui", "apps", "ui", "server.js"), {
+    HOSTNAME: "127.0.0.1",
+    PORT: String(uiPort),
+    BACKEND_URL: backendUrl,
+    UNIFY_API_TOKEN: apiToken,
+  });
+  services.push(ui);
   uiUrl = `http://127.0.0.1:${uiPort}`;
-  await waitForHttp(uiUrl);
+  await waitForService(ui, uiUrl);
 
   for (const svc of services) {
-    svc.on("exit", (code) => {
+    svc.child.on("exit", (code) => {
       if (!app.isReady() || quitting) return;
-      dialog.showErrorBox("Unify Ops", `A background service stopped unexpectedly (code ${code}). The app will close.`);
+      showFailure("Unify Ops stopped", `The ${svc.name} service stopped unexpectedly (exit code ${code}). The app will close.`);
       app.quit();
     });
   }
 
   installMenu();
-  const mainWindow = createAppWindow(uiUrl);
+  setLoadingStatus("Opening");
+  // Keep the spinner up until the app has drawn its first screen, then swap windows.
+  const mainWindow = createAppWindow(uiUrl, false);
+  const reveal = () => {
+    if (mainWindow.isDestroyed() || mainWindow.isVisible()) return;
+    mainWindow.show();
+    closeLoading();
+  };
+  mainWindow.once("ready-to-show", reveal);
+  setTimeout(reveal, 15_000);
   booting = false;
   void checkForUpdates(mainWindow);
   if (process.env.UNIFY_SMOKE_TEST) {
@@ -268,10 +318,29 @@ app.on("window-all-closed", () => {
 });
 app.on("before-quit", () => {
   quitting = true;
-  for (const svc of services) svc.kill();
+  for (const svc of services) svc.child.kill();
 });
 
+/** Error box with a way to the service logs, which say why a server didn't start. */
+function showFailure(title: string, message: string): void {
+  const choice = dialog.showMessageBoxSync({
+    type: "error",
+    title,
+    message: title,
+    detail: `${message}\n\nDetails are saved in ${serviceLogPath()}`,
+    buttons: ["Close", "Open logs folder"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  if (choice === 1) void shell.openPath(logsDir());
+}
+
 function fail(err: unknown): void {
-  dialog.showErrorBox("Unify Ops failed to start", err instanceof Error ? err.message : String(err));
-  app.exit(1);
+  loadingWindow = null;
+  // Quitting (e.g. the loading window was closed) stops the services on purpose: not a failure.
+  if (quitting) return;
+  showFailure("Unify Ops failed to start", err instanceof Error ? err.message : String(err));
+  // Give the logs folder a moment to open before the app exits.
+  setTimeout(() => app.exit(1), 500);
 }
