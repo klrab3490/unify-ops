@@ -37,6 +37,11 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, "../.."),
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // proxy.ts runs on /api too, and Next keeps only the first 10 MB of a body there by default.
+    // Bulk emails carry up to 20 MB of attachments as base64 (~27 MB); the server checks the real limits.
+    proxyClientMaxBodySize: "32mb",
+  },
   turbopack: {
     rules: {
       "*.css": {

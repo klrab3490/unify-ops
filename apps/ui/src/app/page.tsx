@@ -1355,7 +1355,7 @@ export default function DashboardPage() {
         {/* CUSTOMERS: company contacts and the client export */}
         {activeTab === "customers" && (
           <div className="animate-fade-up">
-            <CustomersView key={dataVersion} onError={(m) => addToast(m, "error")} />
+            <CustomersView key={dataVersion} onError={(m) => addToast(m, "error")} onNotify={(m) => addToast(m, "success")} />
           </div>
         )}
 
