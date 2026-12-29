@@ -965,7 +965,8 @@ export interface BulkCampaign {
 
 export interface BulkEmailInput {
   subject: string;
-  body: string;
+  /** The message as formatted HTML; the server keeps only simple formatting. */
+  body_html: string;
   attachments: { name: string; content_base64: string; mimetype?: string }[];
   recipients: { partner_id: number; to: string[]; cc: string[] }[];
   confirm_count: number;
