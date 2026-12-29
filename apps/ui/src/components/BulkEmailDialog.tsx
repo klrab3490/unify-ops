@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextEditor } from "@/components/RichTextEditor";
+import { EMAIL_CONTENT_CLASSES, htmlHasText, personalizeHtml } from "@/lib/email-html";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   BulkCampaign,
@@ -176,7 +177,7 @@ export function BulkEmailDialog({
     ? "Choose at least one company with an email address."
     : !subject.trim()
       ? "Enter a subject."
-      : !body.trim()
+      : !htmlHasText(body)
         ? "Write the message."
         : scheduleProblem;
 
@@ -238,7 +239,7 @@ export function BulkEmailDialog({
     try {
       const c = await sendBulkEmail({
         subject: subject.trim(),
-        body,
+        body_html: body,
         attachments: files.map((f) => ({ name: f.name, content_base64: f.content_base64, mimetype: f.mimetype || undefined })),
         recipients: chosen.map((r) => ({ partner_id: r.company.id, to: r.to, cc: r.cc })),
         confirm_count: Number(confirmText),
@@ -375,9 +376,9 @@ export function BulkEmailDialog({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="bulk-body" className="text-[12.5px]">Message</Label>
-                <Textarea id="bulk-body" value={body} onChange={(e) => setBody(e.target.value)} rows={9} placeholder={"Dear {company},\n\n…"} className="text-[13px] md:text-[13px] min-h-[180px]" />
+                <RichTextEditor id="bulk-body" initialHtml={body} onChange={setBody} placeholder={"Dear {company},\n\n…"} />
                 <p className="text-[11.5px] text-slate-500">
-                  <code className="px-1 rounded bg-slate-100">{"{company}"}</code> becomes each company&apos;s name. A blank line starts a new paragraph.
+                  <code className="px-1 rounded bg-slate-100">{"{company}"}</code> becomes each company&apos;s name. Select text and use the toolbar, or ⌘B, ⌘I, ⌘U.
                 </p>
               </div>
               <div className="space-y-1.5">
@@ -488,7 +489,11 @@ export function BulkEmailDialog({
                     </>
                   )}
                 </dl>
-                <div className="px-4 py-3 text-[13.5px] leading-relaxed text-slate-800 whitespace-pre-wrap">{personalize(body.trim(), preview.company.name)}</div>
+                <div
+                  className={`px-4 py-3 text-[13.5px] leading-relaxed text-slate-800 ${EMAIL_CONTENT_CLASSES}`}
+                  // Cleaned to the email allowlist (cleanEmailHtml); the company name is escaped.
+                  dangerouslySetInnerHTML={{ __html: personalizeHtml(body, preview.company.name) }}
+                />
               </div>
             </div>
 
