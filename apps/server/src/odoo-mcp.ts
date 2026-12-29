@@ -132,10 +132,20 @@ export class OdooRpc {
       return body as T;
     }
     const uid = await this.login();
+    // Odoo 17/18's call_kw reads create's records from the first positional argument (it
+    // checks `args[0]` to decide between one id and a list), so passed only as vals_list=
+    // create fails with "tuple index out of range". Send them positionally.
+    let positional: unknown[] = ids ? [ids] : [];
+    let named = clean;
+    if (method === "create" && "vals_list" in clean) {
+      const { vals_list, ...rest } = clean;
+      positional = [vals_list];
+      named = rest;
+    }
     return this.jsonrpc<T>("/jsonrpc", {
       service: "object",
       method: "execute_kw",
-      args: [this.creds.db, uid, this.creds.apiKey, model, method, ids ? [ids] : [], clean],
+      args: [this.creds.db, uid, this.creds.apiKey, model, method, positional, named],
     });
   }
 }
