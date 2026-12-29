@@ -18,6 +18,15 @@
   button.secondary { background: #fff; color: #1c1c1e; border: 1px solid #c8c8cc; margin-left: 8px; }
   button { background: #3b5bdb; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; cursor: pointer; }
   #error { color: #c92a2a; min-height: 1.5em; }
+  @media (prefers-color-scheme: dark) {
+    body { color: #e2e8f0; background: #0d1220; }
+    p.lead, .option span { color: #a3b1c2; }
+    label.option { background: #151d2e; border-color: #2a3547; }
+    label.option:has(input:checked) { border-color: #6d8bff; box-shadow: 0 0 0 1px #6d8bff; }
+    input[type=text], input[type=password] { background: #0f1626; color: #e2e8f0; border-color: #334155; }
+    button.secondary { background: #151d2e; color: #e2e8f0; border-color: #334155; }
+    #error { color: #ff8787; }
+  }
 </style>
 </head>
 <body>
