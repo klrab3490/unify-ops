@@ -155,7 +155,14 @@ export interface Warmer {
 }
 
 /** Runs requests through app.inject() as this server, so they take the same routes, caching and checks as the UI. */
-export function createWarmer(app: FastifyInstance, opts: { apiToken?: string } = {}): Warmer {
+export function createWarmer(
+  app: FastifyInstance,
+  opts: {
+    apiToken?: string;
+    /** Called when a run that had something to fetch ends, before the status shows it finished. */
+    onFinished?: (status: WarmStatus) => Promise<void> | void;
+  } = {},
+): Warmer {
   const headers = (source: FetchKind): Record<string, string> => ({
     [INTERNAL_HEADER]: SECRET,
     [SOURCE_HEADER]: source,
@@ -245,7 +252,15 @@ export function createWarmer(app: FastifyInstance, opts: { apiToken?: string } =
       failed.push(err instanceof Error ? err.message : String(err));
       app.log.warn({ err, source }, "Fetch-all failed");
     }
-    status = { ...status, running: false, finished_at: new Date().toISOString(), ok, failed: failed.slice(0, 50), skipped: skipped.slice(0, 50) };
+    const finished: WarmStatus = { ...status, running: false, finished_at: new Date().toISOString(), ok, failed: failed.slice(0, 50), skipped: skipped.slice(0, 50) };
+    if (urls.length && opts.onFinished) {
+      try {
+        await opts.onFinished(finished);
+      } catch (err) {
+        app.log.warn({ err }, "Couldn't record when data was last fetched");
+      }
+    }
+    status = finished;
     return { started, ok, failed, skipped, attempted: urls.length > 0 };
   };
 

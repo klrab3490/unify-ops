@@ -11,6 +11,7 @@ import { makePageDeps, type OdooPage } from "./pages/odoo.ts";
 import type { Settings } from "./settings.ts";
 import { LogBuffer, type LogLevel } from "./logs.ts";
 import { createWarmer, type Warmer } from "./daily-refresh.ts";
+import { LastRefreshStore } from "./last-refresh.ts";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -162,7 +163,14 @@ export async function buildApp(
   });
   // "Refresh": fetch every tab's data together and replace the stored copies. Pages keep
   // showing the previous copy until the new one lands, then read it from storage.
-  const warmer = createWarmer(app, { apiToken: settings.apiToken });
+  const lastRefresh = new LastRefreshStore(settings.dataDir);
+  const warmer = createWarmer(app, {
+    apiToken: settings.apiToken,
+    onFinished: async (st) => {
+      const active = sources.activeOdoo();
+      if (active) await lastRefresh.record(active.id, st);
+    },
+  });
   app.decorate("warmer", warmer);
   app.post("/api/stored-data/refresh", async (_req, reply) => {
     const s = sources.activeOdoo();
@@ -178,7 +186,11 @@ export async function buildApp(
     }
     return reply.code(202).send(warmer.status());
   });
-  app.get("/api/stored-data/refresh", async () => warmer.status());
+  // The run in progress (if any), plus when every tab's data was last fetched for the source in use.
+  app.get("/api/stored-data/refresh", async () => {
+    const active = sources.activeOdoo();
+    return { ...warmer.status(), last: active ? await lastRefresh.get(active.id) : null };
+  });
   await registerLegacyOdoo(app, {
     url: settings.legacyOdoo?.url,
     apiKey: settings.legacyOdoo?.apiKey,

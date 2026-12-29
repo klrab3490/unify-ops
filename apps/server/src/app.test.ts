@@ -42,6 +42,7 @@ test("fetch-all needs an Odoo source and reports idle status", async () => {
   const status = await app.inject({ method: "GET", url: "/api/stored-data/refresh" });
   assert.equal(status.statusCode, 200);
   assert.equal(status.json().running, false);
+  assert.equal(status.json().last, null, "no source, so no last refresh");
   await app.close();
 });
 
