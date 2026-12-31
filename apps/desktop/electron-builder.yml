@@ -11,11 +11,14 @@ files:
   - dist/**
   - static/**
   - package.json
+# .resources holds server/ and ui/ (Next.js standalone: its server.js needs the node_modules
+# next to it). Copy the folder as one entry: electron-builder always drops a node_modules at the
+# root of an extraResources source, so `from: .resources/ui` would ship the UI without them.
 extraResources:
-  - from: .resources/server
-    to: server
-  - from: .resources/ui
-    to: ui
+  - from: .resources
+    to: .
+    filter:
+      - "**/*"
 win:
   target: nsis
   icon: static/icon.png

@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell, type MenuItemConstructorOptions } from "electron";
 import { randomBytes } from "node:crypto";
+import os from "node:os";
 import path from "node:path";
 import { freePort, logsDir, resourcesDir, serviceLogPath, startNodeService, waitForService } from "./processes";
 import { loadSettings, saveSettings, type DesktopSettings } from "./settings";
-import { checkForUpdates } from "./updates";
+import { checkForUpdates, checkForUpdatesInteractive, RELEASES_PAGE, REPO_URL } from "./updates";
 
 // Lets tests and portable setups keep settings and data in a chosen folder.
 if (process.env.UNIFY_USER_DATA_DIR) app.setPath("userData", process.env.UNIFY_USER_DATA_DIR);
@@ -165,8 +166,53 @@ async function changeSettings(): Promise<void> {
   app.quit();
 }
 
+/** Info menu: the running version, Check for Updates…, release notes and a way to report a problem. */
+function infoMenu(): MenuItemConstructorOptions {
+  const version = app.getVersion();
+  return {
+    label: "Info",
+    submenu: [
+      { label: `Unify Ops ${version}`, enabled: false },
+      { label: `Electron ${process.versions.electron} · Chromium ${process.versions.chrome}`, enabled: false },
+      { type: "separator" },
+      { label: "Check for Updates…", click: () => void checkForUpdatesInteractive() },
+      { label: `What's New in ${version}`, click: () => void shell.openExternal(`${RELEASES_PAGE}/tag/v${version}`) },
+      { label: "All Releases", click: () => void shell.openExternal(RELEASES_PAGE) },
+      { type: "separator" },
+      { label: "Report an Issue…", click: () => void shell.openExternal(reportIssueUrl()) },
+      ...(process.platform === "darwin" ? [] : ([{ type: "separator" }, { role: "about" }] as MenuItemConstructorOptions[])),
+    ],
+  };
+}
+
+/** A new GitHub issue with the version and system already filled in. */
+function reportIssueUrl(): string {
+  const body = [
+    "**What happened?**",
+    "",
+    "",
+    "**What did you expect?**",
+    "",
+    "",
+    "**Steps to reproduce**",
+    "1. ",
+    "",
+    "---",
+    `Unify Ops ${app.getVersion()} · ${process.platform} ${process.arch} · ${os.release()} · Electron ${process.versions.electron}`,
+  ].join("\n");
+  return `${REPO_URL}/issues/new?${new URLSearchParams({ body })}`;
+}
+
 function installMenu(): void {
+  app.setAboutPanelOptions({
+    applicationName: "Unify Ops",
+    applicationVersion: app.getVersion(),
+    version: `Electron ${process.versions.electron}`,
+    website: REPO_URL,
+    iconPath: APP_ICON_PATH,
+  });
   const changeItem: MenuItemConstructorOptions = { label: "Change Settings…", click: () => void changeSettings() };
+  const checkItem: MenuItemConstructorOptions = { label: "Check for Updates…", click: () => void checkForUpdatesInteractive() };
   const template: MenuItemConstructorOptions[] =
     process.platform === "darwin"
       ? [
@@ -174,6 +220,7 @@ function installMenu(): void {
             label: app.name,
             submenu: [
               { role: "about" },
+              checkItem,
               { type: "separator" },
               { ...changeItem, accelerator: "Cmd+," },
               { type: "separator" },
@@ -189,12 +236,14 @@ function installMenu(): void {
           { role: "editMenu" },
           { role: "viewMenu" },
           { role: "windowMenu" },
+          infoMenu(),
         ]
       : [
           { label: "File", submenu: [{ ...changeItem, accelerator: "Ctrl+," }, { type: "separator" }, { role: "quit" }] },
           { role: "editMenu" },
           { role: "viewMenu" },
           { role: "windowMenu" },
+          infoMenu(),
         ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
