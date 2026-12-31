@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { timingSafeEqual } from "node:crypto";
@@ -20,7 +21,10 @@ declare module "fastify" {
   }
 }
 
-export const VERSION = "0.1.0";
+declare const __UNIFY_VERSION__: string | undefined;
+/** Set by the build (scripts/build.mjs) from package.json; read from it when running from source. */
+export const VERSION: string =
+  typeof __UNIFY_VERSION__ === "string" ? __UNIFY_VERSION__ : (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 function tokenMatches(expected: string, header: string | undefined): boolean {
   const given = header?.startsWith("Bearer ") ? header.slice(7) : "";

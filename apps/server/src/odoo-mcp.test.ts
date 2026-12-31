@@ -40,6 +40,7 @@ async function fakeOdoo(): Promise<{ url: string; server: Server; calls: { model
     if (method === "search_read" && model === "res.company") {
       return reply([{ id: 3, name: "Acme Gases", currency_id: [130, "AED"], vat: "100", logo: "iVBORw0KGgo=", country_id: [2, "UAE"] }]);
     }
+    if (method === "search_read" && model === "mail.mail") return reply([{ id: 55, state: "exception", failure_reason: "Connection unexpectedly closed" }]);
     if (method === "search_read") return reply([{ id: 1, currency_id: [130, "AED"] }]);
     if (method === "search_count") return reply(4);
     if (method === "read" && model === "mail.template") return reply([{ id: 12, model: "res.partner" }]);
@@ -154,7 +155,8 @@ test("changes are limited to what pages need", async () => {
       subject: "Statement", body_html: "<p>Hi</p>", email_to: "ap@client.com",
       attachments: [{ name: "soa.pdf", content_base64: "JVBERi0=", res_model: "res.partner", res_id: 9 }],
     });
-    assert.deepEqual(sent, { mail_id: 55, attachment_ids: [55] });
+    // Odoo's send() doesn't raise when the mail server refuses; the state read afterwards says so.
+    assert.deepEqual(sent, { mail_id: 55, attachment_ids: [55], state: "exception", failure_reason: "Connection unexpectedly closed" });
     const tpl = await callOdoo<{ mail_id: number }>(manager, "odoo", "send_template_email", {
       template_id: 12, res_id: 9, email_to: "ap@client.com", email_cc: "sales@acme.com",
       attachments: [{ name: "soa.pdf", content_base64: "JVBERi0=" }],

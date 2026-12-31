@@ -52,7 +52,7 @@ export interface OdooPage {
     res_id?: number;
     /** ISO 8601 with a zone: Odoo's mail queue sends it then instead of now. */
     scheduled_at?: string;
-  }): Promise<{ mail_id: number; attachment_ids: number[]; scheduled_date?: string | null }>;
+  }): Promise<SentEmail>;
   /** Uploads files once, to share between emails (sendEmail's attachment_ids). */
   uploadAttachments(files: { name: string; content_base64: string; mimetype?: string }[]): Promise<number[]>;
   /** The connected Odoo's version and signed-in user. */
@@ -65,6 +65,16 @@ export interface OdooPage {
     email_cc?: string;
     attachments?: { name: string; content_base64: string; res_model?: string; res_id?: number }[];
   }): Promise<{ mail_id: number; template_id: number; template_model: string; attachment_ids: number[] }>;
+}
+
+/** What sendEmail did. `state` is Odoo's mail.mail state after the send: outgoing (queued or
+ * scheduled), sent, or exception (the mail server refused it; see failure_reason). */
+export interface SentEmail {
+  mail_id: number;
+  attachment_ids: number[];
+  scheduled_date?: string | null;
+  state?: string;
+  failure_reason?: string | null;
 }
 
 const PAGE = 2000;
@@ -128,7 +138,7 @@ export class McpOdooPage implements OdooPage {
     return (await this.call<{ result: unknown }>("run_action", { model, method, ids })).result;
   }
   sendEmail(mail: Parameters<OdooPage["sendEmail"]>[0]) {
-    return this.call<{ mail_id: number; attachment_ids: number[]; scheduled_date?: string | null }>("send_email", mail);
+    return this.call<SentEmail>("send_email", mail);
   }
   async uploadAttachments(files: { name: string; content_base64: string; mimetype?: string }[]) {
     return (await this.call<{ attachment_ids: number[] }>("upload_attachments", { files })).attachment_ids;

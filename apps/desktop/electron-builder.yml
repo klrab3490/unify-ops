@@ -27,9 +27,17 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
 mac:
-  target: dmg
+  target:
+    - target: dmg
+      arch: [arm64, x64]
   category: public.app-category.business
   icon: static/icon.png
+  # No Apple Developer ID yet: sign ad-hoc so the app runs on Apple silicon (an unsigned arm64 app
+  # won't). macOS still asks the first time: right-click the app → Open, or System Settings →
+  # Privacy & Security → Open Anyway. Hardened runtime needs a real identity, so it's off.
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
 linux:
   target: AppImage
   category: Office

@@ -7,6 +7,7 @@ import Fastify from "fastify";
 import { TempStore } from "../cache.ts";
 import { makePageDeps, type Domain, type OdooPage, type Rec } from "./odoo.ts";
 import { registerSoaPages, fillPlaceholders } from "./soa.ts";
+import { attachmentDisposition } from "./soa-monthly-statement.ts";
 
 type Call = { op: string; model?: string; ids?: number[]; values?: Record<string, unknown>; args?: unknown };
 
@@ -199,7 +200,7 @@ test("monthly statement downloads as a PDF or a CSV split by month", async () =>
     const pdf = await t.app.inject({ url: "/api/v1/emails/monthly-pending/10/statement" });
     assert.equal(pdf.statusCode, 200);
     assert.equal(pdf.headers["content-type"], "application/pdf");
-    assert.match(String(pdf.headers["content-disposition"]), /^attachment; filename="Monthly_Statement_Alpha_Trading_10_\d{4}-\d{2}-\d{2}\.pdf"$/);
+    assert.match(String(pdf.headers["content-disposition"]), /^attachment; filename="Monthly_Statement_Alpha_Trading_10_\d{4}-\d{2}-\d{2}\.pdf"; filename\*=UTF-8''Monthly_Statement_Alpha_Trading_10_\d{4}-\d{2}-\d{2}\.pdf$/);
     assert.equal(pdf.rawPayload.subarray(0, 5).toString(), "%PDF-");
 
     const csv = await t.app.inject({ url: "/api/v1/emails/monthly-pending/10/statement?format=csv" });
@@ -218,6 +219,15 @@ test("monthly statement downloads as a PDF or a CSV split by month", async () =>
   } finally {
     await t.close();
   }
+});
+
+test("download names in Arabic are sent safely and kept for the browser", () => {
+  const name = "Monthly_Statement_شركة_الأمل_10_2026-12-31.pdf";
+  const header = attachmentDisposition(name);
+  assert.match(header, /^[\x20-\x7e]+$/, "header is ASCII only");
+  assert.ok(header.startsWith('attachment; filename="Monthly_Statement_10_2026-12-31.pdf"; '));
+  assert.equal(decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(header)![1]!), name);
+  assert.equal(attachmentDisposition('a"b\\c.pdf'), `attachment; filename="abc.pdf"; filename*=UTF-8''a%22b%5Cc.pdf`);
 });
 
 test("customer statement reads open invoices with aging, and renders a PDF", async () => {

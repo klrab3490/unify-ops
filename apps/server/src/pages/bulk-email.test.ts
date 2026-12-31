@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Fastify from "fastify";
@@ -22,6 +22,10 @@ class FakeOdoo {
   calls: { op: string; args: unknown }[] = [];
   mails = new Map<number, { state: string; failure_reason?: string }>();
   failFor = new Set<number>();
+  /** Companies whose email Odoo's mail server refuses (Odoo marks it "exception", send() doesn't throw). */
+  refuseFor = new Set<number>();
+  /** While true, the mail server refuses every send, including retries. */
+  serverDown = false;
   private next = 900;
   async searchAll(model: string, domain: unknown[]) {
     this.calls.push({ op: "searchAll", args: [model, domain] });
@@ -38,16 +42,30 @@ class FakeOdoo {
     this.calls.push({ op: "sendEmail", args: mail });
     if (this.failFor.has(mail.res_id!)) throw new Error("SMTP refused");
     const id = this.next++;
-    this.mails.set(id, { state: mail.scheduled_at ? "outgoing" : "sent" });
-    return { mail_id: id, attachment_ids: mail.attachment_ids ?? [] };
+    const refused = !mail.scheduled_at && (this.serverDown || this.refuseFor.has(mail.res_id!));
+    this.mails.set(id, mail.scheduled_at ? { state: "outgoing" } : refused ? { state: "exception", failure_reason: "Connection unexpectedly closed" } : { state: "sent" });
+    const m = this.mails.get(id)!;
+    return { mail_id: id, attachment_ids: mail.attachment_ids ?? [], ...(mail.scheduled_at ? {} : { state: m.state, failure_reason: m.failure_reason ?? null }) };
   }
+  async action(model: string, method: string, ids: number[] = []) {
+    this.calls.push({ op: "action", args: [model, method, ids] });
+    assert.deepEqual([model, method], ["mail.mail", "send"]);
+    for (const id of ids) {
+      if (this.mails.get(id)?.state !== "outgoing") continue;
+      this.mails.set(id, this.serverDown ? { state: "exception", failure_reason: "Connection unexpectedly closed" } : { state: "sent" });
+    }
+    return true;
+  }
+  reads = 0;
   async read(model: string, ids: number[]) {
     assert.equal(model, "mail.mail");
+    this.reads++;
     return ids.filter((id) => this.mails.has(id)).map((id) => ({ id, ...this.mails.get(id)! }));
   }
   async update(model: string, ids: number[], values: Record<string, unknown>) {
     this.calls.push({ op: "update", args: [model, ids, values] });
     for (const id of ids) this.mails.set(id, { state: String(values.state) });
+    for (const id of ids) if (values.failure_reason === false) delete this.mails.get(id)!.failure_reason;
   }
 }
 
@@ -63,7 +81,7 @@ async function setup(odoo = new FakeOdoo()) {
   });
   await registerBulkEmailPages(app, deps);
   await app.ready();
-  return { app, odoo, close: async () => { await app.close(); await rm(dir, { recursive: true, force: true }); } };
+  return { app, odoo, dir, close: async () => { await app.close(); await rm(dir, { recursive: true, force: true }); } };
 }
 
 async function finished(app: Awaited<ReturnType<typeof setup>>["app"], id: string): Promise<Campaign> {
@@ -239,6 +257,68 @@ test("a send that went out at once can't be cancelled", async () => {
     const c = await finished(app, res.json().campaign.id);
     const r = await app.inject({ method: "POST", url: `/api/bulk-email/campaigns/${c.id}/cancel` });
     assert.equal(r.statusCode, 409);
+  } finally {
+    await close();
+  }
+});
+
+test("a send the mail server refused shows as failed with Odoo's reason, and can be retried", async () => {
+  const odoo = new FakeOdoo();
+  odoo.refuseFor.add(20);
+  const { app, close } = await setup(odoo);
+  try {
+    const res = await app.inject({ method: "POST", url: "/api/bulk-email", payload: send() });
+    const c = await finished(app, res.json().campaign.id);
+    assert.deepEqual(c.results.map((r) => [r.status, r.error ?? null]), [["sent", null], ["failed", "Connection unexpectedly closed"]]);
+
+    odoo.serverDown = true;
+    const still = (await app.inject({ method: "POST", url: `/api/bulk-email/campaigns/${c.id}/send-now` })).json().campaign as Campaign;
+    assert.deepEqual(still.results.map((r) => r.status), ["sent", "failed"], "a retry that fails again stays failed");
+
+    odoo.serverDown = false;
+    const retried = await app.inject({ method: "POST", url: `/api/bulk-email/campaigns/${c.id}/send-now` });
+    assert.equal(retried.statusCode, 200, retried.body);
+    const after = retried.json().campaign as Campaign;
+    assert.deepEqual(after.results.map((r) => [r.status, r.error ?? null]), [["sent", null], ["sent", null]]);
+    const sends = odoo.calls.filter((x) => x.op === "action").map((x) => (x.args as unknown[])[2]);
+    assert.deepEqual(sends, [[c.results[1]!.mail_id], [c.results[1]!.mail_id]], "only the failed email is re-sent");
+    assert.equal((await app.inject({ method: "POST", url: `/api/bulk-email/campaigns/${c.id}/send-now` })).statusCode, 409, "nothing left to send");
+  } finally {
+    await close();
+  }
+});
+
+test("send now: a scheduled send goes out at once", async () => {
+  const { app, odoo, close } = await setup();
+  try {
+    const when = new Date(Date.now() + 3 * 3600 * 1000).toISOString();
+    const c = await finished(app, (await app.inject({ method: "POST", url: "/api/bulk-email", payload: send({ scheduled_at: when }) })).json().campaign.id);
+    assert.deepEqual(c.results.map((r) => r.status), ["scheduled", "scheduled"]);
+    const now = (await app.inject({ method: "POST", url: `/api/bulk-email/campaigns/${c.id}/send-now` })).json().campaign as Campaign;
+    assert.deepEqual(now.results.map((r) => r.status), ["sent", "sent"]);
+    assert.ok([...odoo.mails.values()].every((m) => m.state === "sent"));
+  } finally {
+    await close();
+  }
+});
+
+test("sends recorded as sent before read-back are checked against Odoo once", async () => {
+  const { app, odoo, dir, close } = await setup();
+  try {
+    const c = await finished(app, (await app.inject({ method: "POST", url: "/api/bulk-email", payload: send() })).json().campaign.id);
+    assert.ok(c.results.every((r) => r.checked), "new sends are read back");
+
+    // As an older version stored it: "sent" without reading Odoo's state, and Odoo actually refused one.
+    const file = path.join(dir, "bulk-email", "src1", "campaigns.json");
+    const old = (JSON.parse(await readFile(file, "utf8")) as Campaign[]).map((x) => ({ ...x, results: x.results.map(({ checked: _, ...r }) => r) }));
+    await writeFile(file, JSON.stringify(old));
+    odoo.mails.set(c.results[1]!.mail_id!, { state: "exception", failure_reason: "Connection unexpectedly closed" });
+
+    const fixed = (await app.inject({ url: "/api/bulk-email/campaigns" })).json().campaigns as Campaign[];
+    assert.deepEqual(fixed[0]!.results.map((r) => [r.status, r.error ?? null, r.checked]), [["sent", null, true], ["failed", "Connection unexpectedly closed", true]]);
+    const reads = odoo.reads;
+    await app.inject({ url: "/api/bulk-email/campaigns" });
+    assert.equal(odoo.reads, reads, "settled results aren't read again");
   } finally {
     await close();
   }

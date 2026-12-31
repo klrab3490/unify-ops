@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell, type MenuItemConstructorOptions } from "electron";
 import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { freePort, logsDir, resourcesDir, serviceLogPath, startNodeService, waitForService } from "./processes";
@@ -363,7 +364,7 @@ async function boot(): Promise<void> {
   booting = false;
   void checkForUpdates(mainWindow);
   if (process.env.UNIFY_SMOKE_TEST) {
-    console.log(`SMOKE_OK ${uiUrl} backend=${backendUrl}`);
+    smokeResult(`SMOKE_OK ${uiUrl} backend=${backendUrl}`);
     setTimeout(() => app.quit(), 1500);
   }
 }
@@ -378,7 +379,19 @@ app.on("before-quit", () => {
 });
 
 /** Error box with a way to the service logs, which say why a server didn't start. */
+/** Smoke test (UNIFY_SMOKE_TEST): the result goes to UNIFY_SMOKE_FILE as well as stdout, which
+ * a Windows GUI app doesn't reliably have. */
+function smokeResult(line: string): void {
+  console.log(line);
+  if (process.env.UNIFY_SMOKE_FILE) writeFileSync(process.env.UNIFY_SMOKE_FILE, `${line}\n`);
+}
+
 function showFailure(title: string, message: string): void {
+  if (process.env.UNIFY_SMOKE_TEST) {
+    // No one is there to close a dialog: report and let fail() exit.
+    smokeResult(`SMOKE_FAIL ${title}: ${message}`);
+    return;
+  }
   const choice = dialog.showMessageBoxSync({
     type: "error",
     title,

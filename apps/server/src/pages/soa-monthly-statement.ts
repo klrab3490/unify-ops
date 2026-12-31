@@ -61,6 +61,16 @@ export function monthlyStatementFilename(d: MonthlyStatementData, ext: "pdf" | "
   return `Monthly_Statement_${name}_${d.outstanding_id}_${today()}.${ext}`;
 }
 
+/**
+ * Content-Disposition for a download. Header values must be ASCII (Node throws on anything else),
+ * so `filename` gets an ASCII stand-in and `filename*` (RFC 5987) carries the real name, which
+ * browsers prefer: an Arabic customer name still downloads under that name.
+ */
+export function attachmentDisposition(filename: string): string {
+  const ascii = filename.normalize("NFKD").replace(/[^\x20-\x7e]/g, "").replace(/["\\]/g, "").replace(/_{2,}/g, "_") || "download";
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+}
+
 // ── CSV ──────────────────────────────────────────────────────────────────────
 
 export function monthlyStatementCsv(d: MonthlyStatementData, currency: string | null): string {

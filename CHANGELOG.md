@@ -6,6 +6,26 @@ is built, so add the section in the same change as the version bump.
 
 Write for the person using the app: what they'll notice, not how it was built.
 
+## 0.1.6
+
+### New
+
+- **macOS installers** (Apple silicon and Intel). The app isn't signed by Apple yet, so the first
+  time macOS asks: right-click Unify Ops → **Open**, or allow it in System Settings → Privacy &
+  Security.
+- **Send now** and **Retry failed** in Sent & scheduled emails: send a scheduled email straight
+  away instead of waiting for Odoo's mail queue, or send again to the companies whose email the
+  mail server refused. Companies that already got it aren't emailed twice.
+
+### Fixed
+
+- An email the mail server refused showed as **Sent**. It now shows **Failed** with Odoo's reason,
+  and earlier sends are checked against Odoo once, so past failures show up too.
+- Downloading a monthly statement failed for customers with an Arabic (or other non-Latin) name.
+- The server reported version 0.1.0 instead of its real version.
+- Every installer is now started on the build machines before it's published, so one that can't
+  start isn't released.
+
 ## 0.1.5
 
 ### New
