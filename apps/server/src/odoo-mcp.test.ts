@@ -47,9 +47,9 @@ async function fakeOdoo(): Promise<{ url: string; server: Server; calls: { model
     if (["create", "write", "unlink", "reconcile", "send"].includes(method)) return reply(method === "create" ? 55 : true);
     if (method === "read_group") {
       return reply([
-        { "invoice_date:month": "February 2026", move_type: "out_invoice", amount_untaxed_signed: 1200, __count: 3,
+        { "invoice_date:month": "February 2026", move_type: "out_invoice", amount_untaxed_signed: 1200, amount_tax_signed: 60, __count: 3,
           __range: { "invoice_date:month": { from: "2026-02-01", to: "2026-03-01" } } },
-        { "invoice_date:month": "February 2026", move_type: "in_invoice", amount_untaxed_signed: -500, __count: 2,
+        { "invoice_date:month": "February 2026", move_type: "in_invoice", amount_untaxed_signed: -500, amount_tax_signed: -25, __count: 2,
           __range: { "invoice_date:month": { from: "2026-02-01", to: "2026-03-01" } } },
       ]);
     }
@@ -91,11 +91,13 @@ test("the built-in Odoo MCP server offers read-only tools and reads Odoo 18", as
     assert.equal(summary.currency, "AED");
     assert.equal(summary.totals.sales, 1200);
     assert.equal(summary.totals.purchase, 500);
+    assert.deepEqual([summary.totals.sales_vat, summary.totals.purchase_vat, summary.totals.net_vat], [60, 25, 35]);
+    assert.deepEqual([summary.totals.sales_total, summary.totals.purchase_total, summary.totals.net_total], [1260, 525, 735]);
     assert.equal(summary.periods.find((p) => p.key === "2026-02")?.sales_count, 3);
     const group = odoo.calls.find((c) => c.method === "read_group")!;
     assert.equal(group.model, "account.move");
     assert.equal(group.kwargs.lazy, false);
-    assert.deepEqual(group.kwargs.fields, ["amount_untaxed_signed:sum"]);
+    assert.deepEqual(group.kwargs.fields, ["amount_untaxed_signed:sum", "amount_tax_signed:sum"]);
   } finally {
     await manager.close();
     odoo.server.closeAllConnections();

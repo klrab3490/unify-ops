@@ -35,11 +35,45 @@ export type Granularity = "month" | "year";
 export interface SummaryPeriod {
   key: string; // "2026-03" or "2026"
   label: string; // "Mar 2026" or "2026"
+  /** Before VAT (untaxed), net of credit notes and refunds. */
   sales: number;
   purchase: number;
   net: number;
+  /** VAT on those invoices and bills; net_vat is output VAT less input VAT (what's payable). */
+  sales_vat: number;
+  purchase_vat: number;
+  net_vat: number;
+  /** Including VAT: the untaxed amount plus its VAT. */
+  sales_total: number;
+  purchase_total: number;
+  net_total: number;
   sales_count: number;
   purchase_count: number;
+}
+
+const ZERO_PERIOD = {
+  sales: 0, purchase: 0, net: 0, sales_vat: 0, purchase_vat: 0, net_vat: 0,
+  sales_total: 0, purchase_total: 0, net_total: 0, sales_count: 0, purchase_count: 0,
+};
+
+/** Rounds the amounts and fills in the nets and the with-VAT totals from sales, purchase and VAT. */
+function finishPeriod<T extends typeof ZERO_PERIOD>(p: T): T {
+  const sales = round2(p.sales);
+  const purchase = round2(p.purchase);
+  const salesVat = round2(p.sales_vat);
+  const purchaseVat = round2(p.purchase_vat);
+  return {
+    ...p,
+    sales,
+    purchase,
+    net: round2(sales - purchase),
+    sales_vat: salesVat,
+    purchase_vat: purchaseVat,
+    net_vat: round2(salesVat - purchaseVat),
+    sales_total: round2(sales + salesVat),
+    purchase_total: round2(purchase + purchaseVat),
+    net_total: round2(sales + salesVat - purchase - purchaseVat),
+  };
 }
 
 export interface SalesPurchaseSummary {
@@ -106,7 +140,7 @@ export function buildSummary(
   const bucket = (key: string) => {
     let p = byKey.get(key);
     if (!p) {
-      p = { key, label: labelFor(key, granularity), sales: 0, purchase: 0, net: 0, sales_count: 0, purchase_count: 0 };
+      p = { key, label: labelFor(key, granularity), ...ZERO_PERIOD };
       byKey.set(key, p);
     }
     return p;
@@ -121,34 +155,33 @@ export function buildSummary(
     const type = typeof g.move_type === "string" ? g.move_type : Array.isArray(g.move_type) ? g.move_type[0] : null;
     if (!key || typeof type !== "string") continue;
     const amount = Number(g["amount_untaxed_signed:sum"] ?? 0) || 0;
+    const vat = Number(g["amount_tax_signed:sum"] ?? 0) || 0;
     const count = Number(g.__count ?? 0) || 0;
     const p = bucket(key);
+    // Signed amounts: invoices and vendor refunds are positive, credit notes and bills negative.
     if (SALES_TYPES.has(type)) {
       p.sales += amount;
+      p.sales_vat += vat;
       if (type === "out_invoice") p.sales_count += count;
     } else if (PURCHASE_TYPES.has(type)) {
       p.purchase -= amount;
+      p.purchase_vat -= vat;
       if (type === "in_invoice") p.purchase_count += count;
     }
   }
 
-  const periods = [...byKey.values()]
-    .sort((a, b) => a.key.localeCompare(b.key))
-    .map((p) => ({ ...p, sales: round2(p.sales), purchase: round2(p.purchase), net: round2(p.sales - p.purchase) }));
+  const periods = [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key)).map(finishPeriod);
 
-  const totals = periods.reduce(
-    (t, p) => ({
-      sales: t.sales + p.sales,
-      purchase: t.purchase + p.purchase,
-      net: 0,
-      sales_count: t.sales_count + p.sales_count,
-      purchase_count: t.purchase_count + p.purchase_count,
-    }),
-    { sales: 0, purchase: 0, net: 0, sales_count: 0, purchase_count: 0 },
-  );
-  totals.sales = round2(totals.sales);
-  totals.purchase = round2(totals.purchase);
-  totals.net = round2(totals.sales - totals.purchase);
+  const sum = { ...ZERO_PERIOD };
+  for (const p of periods) {
+    sum.sales += p.sales;
+    sum.purchase += p.purchase;
+    sum.sales_vat += p.sales_vat;
+    sum.purchase_vat += p.purchase_vat;
+    sum.sales_count += p.sales_count;
+    sum.purchase_count += p.purchase_count;
+  }
+  const totals = finishPeriod(sum);
 
   return { granularity, year, currency, totals, periods };
 }
@@ -188,7 +221,7 @@ export async function fetchSummary(
   if (granularity === "month" && year) {
     domain.push(["invoice_date", ">=", `${year}-01-01`], ["invoice_date", "<=", `${year}-12-31`]);
   }
-  // amount_untaxed_signed is in each company's own currency. Companies sharing one
+  // amount_untaxed_signed and amount_tax_signed are in each company's own currency. Companies sharing one
   // currency can be added up; when currencies differ, the summary covers one company.
   const all = await companies(manager, serverId);
   const currencies = new Set(all.map((c) => c.currency));
@@ -201,7 +234,7 @@ export async function fetchSummary(
   const agg = await callOdoo<{ groups?: Record<string, unknown>[]; truncated?: boolean }>(manager, serverId, "aggregate_records", {
     model: "account.move",
     group_by: [`invoice_date:${granularity}`, "move_type"],
-    measures: ["amount_untaxed_signed:sum"],
+    measures: ["amount_untaxed_signed:sum", "amount_tax_signed:sum"],
     domain,
     limit: 200,
   });

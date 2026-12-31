@@ -65,9 +65,18 @@ export type SummaryGranularity = "month" | "year";
 export interface SalesPurchasePeriod {
   key: string;
   label: string;
+  /** Before VAT, net of credit notes and refunds. */
   sales: number;
   purchase: number;
   net: number;
+  /** VAT on those documents; net_vat is output VAT less input VAT. */
+  sales_vat: number;
+  purchase_vat: number;
+  net_vat: number;
+  /** Including VAT. */
+  sales_total: number;
+  purchase_total: number;
+  net_total: number;
   sales_count: number;
   purchase_count: number;
 }

@@ -521,7 +521,8 @@ export async function registerSources(app: FastifyInstance, opts: SourcesOptions
       const refresh = req.query.refresh === "1" || req.query.refresh === "true";
       try {
         const company = Number(req.query.company) || null;
-        const data = await store.read(s.id, `summary:${granularity}:${year ?? "all"}:${company ?? "default"}`, refresh, () =>
+        // v2 adds VAT; a copy stored before that would lack it, so it isn't read.
+        const data = await store.read(s.id, `summary:v2:${granularity}:${year ?? "all"}:${company ?? "default"}`, refresh, () =>
           fetchSummary(manager, mcpServerId(s.id), granularity, year, company),
           refreshSourceOf(req),
         );
