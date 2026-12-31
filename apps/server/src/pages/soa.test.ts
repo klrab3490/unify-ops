@@ -8,6 +8,7 @@ import { TempStore } from "../cache.ts";
 import { makePageDeps, type Domain, type OdooPage, type Rec } from "./odoo.ts";
 import { registerSoaPages, fillPlaceholders } from "./soa.ts";
 import { attachmentDisposition } from "./soa-monthly-statement.ts";
+import { odooUtc, periodRange } from "./soa-statement.ts";
 
 type Call = { op: string; model?: string; ids?: number[]; values?: Record<string, unknown>; args?: unknown };
 
@@ -126,7 +127,8 @@ function fixture() {
       { id: 900, partner_id: [100, "Alpha Trading"], name: "INV/2026/0001", invoice_date: old, invoice_date_due: old, amount_total: 500, amount_residual: 400, currency_id: [130, "AED"], state: "posted", payment_state: "partial", move_type: "out_invoice" },
     ],
     "mail.message": [
-      { id: 50, model: "partner.outstanding", res_id: 11, subject: "Outstanding Statement of Account", date: `${ymd(today)} 08:00:00`, notification_ids: [70] },
+      // Odoo's datetimes are UTC: "now" is in this month and today on this machine's calendar, whatever its time zone.
+      { id: 50, model: "partner.outstanding", res_id: 11, subject: "Outstanding Statement of Account", date: odooUtc(today), notification_ids: [70] },
     ],
     "mail.notification": [{ id: 70, notification_status: "sent" }],
     "mail.mail": [{ id: 80, state: "exception", model: "res.partner", res_id: 1 }],
@@ -219,6 +221,22 @@ test("monthly statement downloads as a PDF or a CSV split by month", async () =>
   } finally {
     await t.close();
   }
+});
+
+test("periods follow this machine's calendar, as UTC ranges for Odoo's datetimes", () => {
+  // Just after midnight on 1 January, local time: in UTC+4 that's still 31 December in Odoo.
+  const now = new Date(2027, 0, 1, 0, 30);
+  const jan = periodRange("this_month", now)!;
+  assert.deepEqual(jan, { from: odooUtc(new Date(2027, 0, 1)), to: odooUtc(new Date(2027, 1, 1)) });
+  const sentNow = odooUtc(now);
+  assert.ok(sentNow >= jan.from && sentNow < jan.to, "an email sent now counts in this month");
+  const dec31 = odooUtc(new Date(2026, 11, 31, 23, 0));
+  assert.ok(!(dec31 >= jan.from), "one sent the evening before doesn't");
+  assert.deepEqual(periodRange("today", now), { from: odooUtc(new Date(2027, 0, 1)), to: odooUtc(new Date(2027, 0, 2)) });
+  assert.deepEqual(periodRange("2026-12", now), { from: odooUtc(new Date(2026, 11, 1)), to: odooUtc(new Date(2027, 0, 1)) });
+  assert.deepEqual(periodRange("2026-12-31", now), { from: odooUtc(new Date(2026, 11, 31)), to: odooUtc(new Date(2027, 0, 1)) });
+  assert.deepEqual(periodRange("2026", now), { from: odooUtc(new Date(2026, 0, 1)), to: odooUtc(new Date(2027, 0, 1)) });
+  assert.equal(periodRange("all", now), null);
 });
 
 test("download names in Arabic are sent safely and kept for the browser", () => {

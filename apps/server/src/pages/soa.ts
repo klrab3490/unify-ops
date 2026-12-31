@@ -8,6 +8,7 @@ import {
   customersWithBalance,
   daysBetween,
   partnerStatement,
+  periodRange,
   statementPdf,
   today,
   type CompanyInfo,
@@ -404,8 +405,9 @@ export async function audit(
   const savedById = new Map(saved.map((s) => [s.outstanding_id, s]));
 
   const now = new Date();
-  const monthStart = `${today().slice(0, 7)}-01 00:00:00`;
   const todayStr = today();
+  // Odoo's message dates are UTC: compare against the period's UTC range, not local dates.
+  const range = period === "all" ? null : periodRange(period, now);
   const delivered: Rec[] = [];
   const failed: Rec[] = [];
   const notSent: Rec[] = [];
@@ -449,9 +451,8 @@ export async function audit(
 
     const date = (m: Rec) => String(m.date ?? "");
     const periodMsgs =
-      period === "this_month" ? custMsgs.filter((m) => date(m) >= monthStart)
-      : period === "today" ? custMsgs.filter((m) => date(m).startsWith(todayStr))
-      : period === "all" ? custMsgs
+      period === "all" ? custMsgs
+      : range ? custMsgs.filter((m) => date(m) >= range.from && date(m) < range.to)
       : custMsgs.filter((m) => date(m).startsWith(period));
 
     let oldestDays = 0;
