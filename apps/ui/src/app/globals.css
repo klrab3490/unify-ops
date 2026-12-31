@@ -361,9 +361,29 @@ h4 {
 /* White stays white (text on solid colours, white/10 overlays on dark bars); white surfaces
    become the card colour. Dark slate chips and bars (bg-slate-800/900, white text) stay dark,
    a step above the card. */
-.dark .bg-white, .dark .hover\:bg-white:hover, .dark .focus-visible\:bg-white:focus-visible,
-.dark .data-\[state\=active\]\:bg-white[data-state="active"], .dark .data-\[state\=on\]\:bg-white[data-state="on"] { background-color: var(--card); }
-.dark .data-\[state\=active\]\:bg-white[data-state="active"], .dark .data-\[state\=on\]\:bg-white[data-state="on"] { background-color: oklch(0.29 0.026 264); }
+/* A chip that is white when off and a solid colour when on keeps that colour: this rule is
+   unlayered, so it would otherwise beat the data-[state=on]:bg-* utility. */
+.dark .bg-white:not([data-state="on"][class*="data-[state=on]:bg-"]):not([data-state="active"][class*="data-[state=active]:bg-"]),
+.dark .hover\:bg-white:hover, .dark .focus-visible\:bg-white:focus-visible { background-color: var(--card); }
+
+/* Segmented controls and tab pills (track bg-slate-100, selected bg-white): the light theme's
+   white-on-grey and drop shadow don't show on dark, so the selected one gets a clearly lighter
+   pill with an edge, and the others' labels step back. */
+.dark .data-\[state\=active\]\:bg-white[data-state="active"], .dark .data-\[state\=on\]\:bg-white[data-state="on"] {
+  background-color: oklch(0.4 0.032 264);
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.14), 0 1px 2px oklch(0 0 0 / 0.4);
+}
+.dark [data-state="off"].text-slate-600:not(:hover), .dark [data-state="inactive"].text-slate-600:not(:hover) { color: var(--color-slate-500); }
+
+/* Solid selected chips with white text: dark-theme shades that stay solid behind it. */
+.dark .data-\[state\=on\]\:bg-slate-900[data-state="on"], .dark .data-\[state\=active\]\:bg-slate-900[data-state="active"] {
+  background-color: oklch(0.45 0.035 264);
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.2);
+}
+.dark .data-\[state\=on\]\:bg-slate-700[data-state="on"] { background-color: oklch(0.45 0.035 264); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.2); }
+.dark .data-\[state\=on\]\:bg-rose-700[data-state="on"] { background-color: oklch(58.6% 0.253 17.585); }
+.dark .data-\[state\=on\]\:bg-emerald-700[data-state="on"] { background-color: oklch(59.6% 0.145 163.225); }
+.dark .data-\[state\=on\]\:text-white[data-state="on"] { color: #fff; }
 .dark .bg-white\/95 { background-color: color-mix(in oklab, var(--card) 95%, transparent); }
 .dark .bg-white\/85 { background-color: color-mix(in oklab, var(--card) 85%, transparent); }
 .dark .hover\:bg-white\/70:hover { background-color: color-mix(in oklab, var(--card) 70%, transparent); }
