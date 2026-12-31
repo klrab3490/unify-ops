@@ -204,22 +204,26 @@ const RED = "#C53030";
 const money = (sym: string, n: number) => `${sym}${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Statement of Account PDF, laid out like the legacy ReportLab statement. */
-export function statementPdf(s: StatementData, company: CompanyInfo): Promise<Buffer> {
+/** A letter-size PDF and the promise of its bytes once doc.end() is called. */
+export function newStatementDoc(title: string) {
   const PDFDocument = loadPdfkit();
-  const doc = new PDFDocument({ size: "LETTER", margin: 36, info: { Title: `Statement of Account ${s.partner_name}` } });
+  const doc = new PDFDocument({ size: "LETTER", margin: 36, info: { Title: title } });
   const chunks: Buffer[] = [];
   doc.on("data", (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve, reject) => {
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
   });
+  return { doc, done };
+}
+export type StatementDoc = ReturnType<typeof newStatementDoc>["doc"];
 
+/** Title left, company block right, then a rule. Returns the y below it. */
+export function drawStatementHeader(doc: StatementDoc, title: string, company: CompanyInfo): number {
   const left = 36;
   const width = doc.page.width - 72;
-  const sym = s.currency_symbol;
-
-  // 1. Header: title left, company right.
-  doc.font("Helvetica-Bold").fontSize(20).fillColor(NAVY).text("STATEMENT OF ACCOUNT", left, 40, { width: 280 });
+  doc.font("Helvetica-Bold").fontSize(20).fillColor(NAVY).text(title, left, 40, { width: 280 });
+  const titleBottom = doc.y;
   const companyLines = [
     company.street,
     [company.city, company.country].filter(Boolean).join(", ") || null,
@@ -229,9 +233,23 @@ export function statementPdf(s: StatementData, company: CompanyInfo): Promise<Bu
   ].filter(Boolean) as string[];
   doc.font("Helvetica-Bold").fontSize(9).fillColor(INK).text(company.name, left + 280, 40, { width: width - 280, align: "right" });
   doc.font("Helvetica").text(companyLines.join("\n"), { width: width - 280, align: "right" });
-  let y = Math.max(doc.y, 80) + 8;
+  const y = Math.max(doc.y, titleBottom, 80) + 8;
   doc.moveTo(left, y).lineTo(left + width, y).lineWidth(1.5).strokeColor("#CBD5E0").stroke();
-  y += 14;
+  return y + 14;
+}
+
+export const STATEMENT_COLORS = { NAVY, BLUE, INK, MUTED, LINE, RED };
+export { money as statementMoney };
+
+export function statementPdf(s: StatementData, company: CompanyInfo): Promise<Buffer> {
+  const { doc, done } = newStatementDoc(`Statement of Account ${s.partner_name}`);
+
+  const left = 36;
+  const width = doc.page.width - 72;
+  const sym = s.currency_symbol;
+
+  // 1. Header: title left, company right.
+  let y = drawStatementHeader(doc, "STATEMENT OF ACCOUNT", company);
 
   // 2. Bill to + summary box.
   doc.font("Helvetica-Bold").fontSize(9).fillColor(INK).text("Bill To:", left, y);

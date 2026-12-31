@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, CalendarRange, CheckSquare, ChevronRight, Search, Calendar, Receipt } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarRange, CheckSquare, ChevronDown, ChevronRight, Download, FileSpreadsheet, FileText, Loader2, Search, Calendar, Receipt } from "lucide-react";
 import { CustomerAuditItem, CustomerDetailResponse, InvoiceItem, MonthlyBreakdownItem } from "@/types/odoo";
-import { fetchMonthlyPending } from "@/lib/api";
+import { downloadMonthlyStatement, fetchMonthlyPending } from "@/lib/api";
 import { formatAmount } from "@/lib/format";
 import { CreditBar, creditNote } from "./CustomerCard";
 import { Badge } from "@/components/ui/badge";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,6 +79,18 @@ export function MonthlyBreakdownPanel({
   // Newest month first by default; numbers sort largest first on the first click.
   const [sort, setSort] = useState<Sort>({ key: "month", dir: "desc" });
   const onSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
+
+  const [downloading, setDownloading] = useState<"pdf" | "csv" | null>(null);
+  const downloadStatement = async (id: number, format: "pdf" | "csv") => {
+    setDownloading(format);
+    try {
+      await downloadMonthlyStatement(id, format);
+    } catch (err) {
+      onError("Failed to download the monthly statement: " + (err as Error).message);
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const detail = fetchedDetail?.outstanding_id === selectedCustomerId ? fetchedDetail : null;
   const isLoading = Boolean(selectedCustomerId) && !detail;
@@ -301,10 +314,32 @@ export function MonthlyBreakdownPanel({
                         {detail.email || <span className="text-rose-700">No email in Odoo</span>}
                       </p>
                     </div>
-                    <Button onClick={() => onSelectForSOA(detail.outstanding_id)}>
-                      <CheckSquare className="w-3.5 h-3.5" />
-                      Select for SOA
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="outline" disabled={downloading !== null}>
+                            {downloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                            Download statement
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-64">
+                          <DropdownMenuLabel className="text-[12px] text-slate-500 font-normal">Split by month, with payments and credits</DropdownMenuLabel>
+                          <DropdownMenuItem onSelect={() => void downloadStatement(detail.outstanding_id, "pdf")}>
+                            <FileText className="w-3.5 h-3.5" />
+                            PDF
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void downloadStatement(detail.outstanding_id, "csv")}>
+                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                            Excel (CSV)
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      <Button onClick={() => onSelectForSOA(detail.outstanding_id)}>
+                        <CheckSquare className="w-3.5 h-3.5" />
+                        Select for SOA
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="px-5 pb-5">
