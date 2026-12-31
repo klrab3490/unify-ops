@@ -1,0 +1,92 @@
+# Unify Ops changelog
+
+Each `## x.y.z` section becomes the notes of that version's GitHub release (see
+`.github/workflows/release.yml`). Tagging a version without a section here fails before anything
+is built, so add the section in the same change as the version bump.
+
+Write for the person using the app: what they'll notice, not how it was built.
+
+## 0.1.5
+
+### New
+
+- **Info** menu in the desktop app: see the version you're running, check for updates, read
+  what's new, browse all releases, and report an issue (with your version and system filled in).
+- **Check for Updates…** (also in the Unify Ops menu on macOS) always tells you what it found:
+  a new version, "you're up to date", or why it couldn't check.
+- Update prompts now show what's new in the new version before you download it.
+- Every release now comes with notes like these.
+
+### Fixed
+
+- The installed app could stop while starting with "The unify-ui service stopped while starting":
+  the installer was missing part of the app screen's files.
+
+## 0.1.4
+
+### New
+
+- **Download statement** on the Monthly breakdown tab: pick a company and download its statement
+  split by month, as a PDF or an Excel (CSV) file, with each month's subtotal and the payments and
+  credits received.
+- The Summary shows VAT: sales, purchases and net each come before VAT, the VAT itself (VAT payable
+  for net), and the total with VAT, in the cards, the table and the chart.
+
+### Fixed
+
+- In the dark theme, the selected option in toggles, tabs and filter chips is now easy to see.
+
+## 0.1.3
+
+### New
+
+- Email every client and vendor from the Customers tab, now or at a scheduled time: one email per
+  company, pick who receives it, add attachments, preview before sending, and follow what was sent
+  or is still queued.
+- Format email messages with bold, italic, underline, lists and links.
+- Copy client and vendor email addresses in one click.
+- Dark theme for the app and its windows, with a Light / Dark / System choice.
+- The Refresh button shows when the data was last refreshed, and every tab remembers when its data
+  was fetched.
+- A loading window while the app starts, and clearer messages when it can't start.
+- **Change Settings…** in the app menu.
+
+### Improved
+
+- Customers with several emails list them one per line.
+- The Customers tab has a single scrollbar.
+
+### Fixed
+
+- Creating records on Odoo 17 and 18 failed with "tuple index out of range".
+
+## 0.1.2
+
+### New
+
+- Choose how the desktop app connects: self-hosted, a remote server, or on its own with no hosted
+  server.
+- The app tells you when a new version is out, with a link to download it.
+
+## 0.1.1
+
+### New
+
+- Send statements with the tone you pick.
+- A **Logs** tab showing what the app did, and the reason when a statement couldn't be sent.
+- Every tab's data is fetched together and kept, so tabs open instantly from stored data.
+
+### Fixed
+
+- A failed send no longer shows an error overlay over the app.
+
+## 0.1.0
+
+First release of Unify Ops: a desktop app (Windows and Linux) and a server for your Odoo data.
+
+- **Summary** of sales and purchases by month or year.
+- **SOA**: statements of account for customers, by email.
+- **Monthly breakdown**, **Delivery audit**, **Unmapped payments**, **Product report**,
+  **Price lists**, **Customers** and **Company data** tabs.
+- Connects to Odoo directly with its URL, database, email and API key; data is refreshed every
+  day at 08:00 and on demand.
