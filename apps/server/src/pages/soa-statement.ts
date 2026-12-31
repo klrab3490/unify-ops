@@ -68,6 +68,29 @@ export const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+/** A time as Odoo stores datetimes: UTC, "YYYY-MM-DD HH:MM:SS". */
+export const odooUtc = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
+
+/**
+ * A period on this machine's calendar ("this_month", "today", "2026-12", "2026-12-31", "2026") as a
+ * UTC range [from, to) to compare with Odoo datetimes. Comparing local dates with Odoo's UTC text
+ * put an email sent just after midnight on the 1st (local) in the month before. Null for "all" or
+ * anything unrecognised.
+ */
+export function periodRange(period: string, now = new Date()): { from: string; to: string } | null {
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  let start: Date, end: Date;
+  const ym = /^(\d{4})-(\d{2})$/.exec(period);
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(period);
+  if (period === "this_month") [start, end] = [new Date(y, m, 1), new Date(y, m + 1, 1)];
+  else if (period === "today") [start, end] = [new Date(y, m, d), new Date(y, m, d + 1)];
+  else if (ymd) [start, end] = [new Date(+ymd[1]!, +ymd[2]! - 1, +ymd[3]!), new Date(+ymd[1]!, +ymd[2]! - 1, +ymd[3]! + 1)];
+  else if (ym) [start, end] = [new Date(+ym[1]!, +ym[2]! - 1, 1), new Date(+ym[1]!, +ym[2]!, 1)];
+  else if (/^\d{4}$/.test(period)) [start, end] = [new Date(+period, 0, 1), new Date(+period + 1, 0, 1)];
+  else return null;
+  return { from: odooUtc(start), to: odooUtc(end) };
+}
+
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from.slice(0, 10))) / 86_400_000);
 
 const OPEN_INVOICES = [

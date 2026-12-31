@@ -6,6 +6,14 @@ is built, so add the section in the same change as the version bump.
 
 Write for the person using the app: what they'll notice, not how it was built.
 
+## 0.1.7
+
+### Fixed
+
+- SOA delivery audit: a statement sent just after midnight on the 1st (or on any day, for
+  "Today") counted in the previous month or day, because Odoo's times are UTC. Periods now follow
+  your own calendar.
+
 ## 0.1.6
 
 ### New
