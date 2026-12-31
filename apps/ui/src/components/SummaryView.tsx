@@ -34,8 +34,8 @@ const SEGMENT =
   "h-auto px-3 py-1.5 rounded-md text-[13px] font-medium text-slate-600 hover:bg-transparent hover:text-slate-900 data-[state=on]:bg-white data-[state=on]:text-slate-900 data-[state=on]:shadow-[0_1px_2px_rgb(15_23_42/0.12)]";
 
 /**
- * Company-wide sales and purchase totals from posted invoices and bills (untaxed,
- * net of credit notes), month by month for a year or year by year.
+ * Company-wide sales and purchase totals from posted invoices and bills (before VAT, VAT,
+ * and with VAT; net of credit notes), month by month for a year or year by year.
  */
 export function SummaryView({ onToast }: SummaryViewProps) {
   const { sources, activeId, loaded, error: sourcesError, activate, openDialog } = useDataSources();
@@ -248,6 +248,8 @@ export function SummaryView({ onToast }: SummaryViewProps) {
           currency={currency}
           loading={showSkeleton}
           hint={totals ? `${totals.sales_count.toLocaleString()} customer invoices` : undefined}
+          vat={totals?.sales_vat}
+          total={totals?.sales_total}
         />
         <StatCard
           label="Total purchase"
@@ -257,6 +259,8 @@ export function SummaryView({ onToast }: SummaryViewProps) {
           currency={currency}
           loading={showSkeleton}
           hint={totals ? `${totals.purchase_count.toLocaleString()} vendor bills` : undefined}
+          vat={totals?.purchase_vat}
+          total={totals?.purchase_total}
         />
         <StatCard
           label="Net (sales − purchase)"
@@ -266,7 +270,10 @@ export function SummaryView({ onToast }: SummaryViewProps) {
           currency={currency}
           loading={showSkeleton}
           negative={(totals?.net ?? 0) < 0}
-          hint="Untaxed, net of credit notes and refunds"
+          hint="Net of credit notes and refunds"
+          vat={totals?.net_vat}
+          vatLabel="VAT payable"
+          total={totals?.net_total}
         />
       </section>
 
@@ -310,7 +317,7 @@ export function SummaryView({ onToast }: SummaryViewProps) {
                   <div key={p.key} className="flex-1 min-w-0 flex flex-col items-center gap-2 h-full">
                     <div
                       className="flex-1 w-full flex items-end justify-center gap-0.5"
-                      title={`${p.label}\nSales: ${currency} ${formatAmount(p.sales)}\nPurchase: ${currency} ${formatAmount(p.purchase)}`}
+                      title={`${p.label}\nSales: ${currency} ${formatAmount(p.sales)} + VAT ${formatAmount(p.sales_vat)} = ${formatAmount(p.sales_total)}\nPurchase: ${currency} ${formatAmount(p.purchase)} + VAT ${formatAmount(p.purchase_vat)} = ${formatAmount(p.purchase_total)}`}
                     >
                       <div
                         className="w-full max-w-[18px] rounded-t bg-teal-600 transition-[height]"
@@ -331,30 +338,37 @@ export function SummaryView({ onToast }: SummaryViewProps) {
 
             <Table className="text-[13px]">
               <TableHeader>
-                <TableRow className="border-y border-slate-100 bg-slate-50/60 hover:bg-slate-50/60">
-                  <TableHead className={`${CELL} h-auto text-[12px] text-slate-500`}>{granularity === "month" ? "Month" : "Year"}</TableHead>
-                  <TableHead className={`${CELL} h-auto text-[12px] text-slate-500 text-right`}>Sales</TableHead>
-                  <TableHead className={`${CELL} h-auto text-[12px] text-slate-500 text-right`}>Purchase</TableHead>
-                  <TableHead className={`${CELL} h-auto text-[12px] text-slate-500 text-right`}>Net</TableHead>
+                <TableRow className="border-t border-slate-100 bg-slate-50/60 hover:bg-slate-50/60">
+                  <TableHead rowSpan={2} className={`${CELL} h-auto text-[12px] text-slate-500 align-bottom`}>{granularity === "month" ? "Month" : "Year"}</TableHead>
+                  {GROUPS.map((g) => (
+                    <TableHead key={g.id} colSpan={3} className={`${CELL} ${GROUP_EDGE} pb-0 h-auto text-[12px] font-semibold text-slate-700 text-center`}>
+                      {g.label}
+                    </TableHead>
+                  ))}
+                </TableRow>
+                <TableRow className="border-b border-slate-100 bg-slate-50/60 hover:bg-slate-50/60">
+                  {GROUPS.map((g) =>
+                    (["Before VAT", g.id === "net" ? "VAT payable" : "VAT", "With VAT"] as const).map((h, i) => (
+                      <TableHead key={`${g.id}-${h}`} className={`${CELL} ${i === 0 ? GROUP_EDGE : ""} h-auto text-[12px] text-slate-500 text-right whitespace-nowrap`}>
+                        {h}
+                      </TableHead>
+                    )),
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {periods.map((p) => (
                   <TableRow key={p.key} className="border-slate-100 hover:bg-slate-50/60">
-                    <TableCell className={`${CELL} text-slate-700`}>{p.label}</TableCell>
-                    <TableCell className={`${CELL} text-right font-mono text-slate-900`}>{formatAmount(p.sales)}</TableCell>
-                    <TableCell className={`${CELL} text-right font-mono text-slate-900`}>{formatAmount(p.purchase)}</TableCell>
-                    <TableCell className={`${CELL} text-right font-mono ${p.net < 0 ? "text-rose-700" : "text-slate-900"}`}>{formatAmount(p.net)}</TableCell>
+                    <TableCell className={`${CELL} text-slate-700 whitespace-nowrap`}>{p.label}</TableCell>
+                    <AmountCells p={p} />
                   </TableRow>
                 ))}
               </TableBody>
               {totals && (
                 <TableFooter className="border-slate-200 bg-slate-50/60 font-semibold text-slate-900">
                   <TableRow className="hover:bg-transparent">
-                    <TableCell className={CELL}>Total{currency ? ` (${currency})` : ""}</TableCell>
-                    <TableCell className={`${CELL} text-right font-mono`}>{formatAmount(totals.sales)}</TableCell>
-                    <TableCell className={`${CELL} text-right font-mono`}>{formatAmount(totals.purchase)}</TableCell>
-                    <TableCell className={`${CELL} text-right font-mono ${totals.net < 0 ? "text-rose-700" : ""}`}>{formatAmount(totals.net)}</TableCell>
+                    <TableCell className={`${CELL} whitespace-nowrap`}>Total{currency ? ` (${currency})` : ""}</TableCell>
+                    <AmountCells p={totals} strong />
                   </TableRow>
                 </TableFooter>
               )}
@@ -367,6 +381,38 @@ export function SummaryView({ onToast }: SummaryViewProps) {
   );
 }
 
+const GROUPS = [
+  { id: "sales", label: "Sales" },
+  { id: "purchase", label: "Purchase" },
+  { id: "net", label: "Net (sales − purchase)" },
+] as const;
+const GROUP_EDGE = "border-l border-slate-100";
+type Amounts = Omit<SalesPurchaseSummary["totals"], "sales_count" | "purchase_count">;
+
+/** Before VAT, VAT and with VAT for sales, purchase and net. */
+function AmountCells({ p, strong }: { p: Amounts; strong?: boolean }) {
+  const cells: [keyof Amounts, keyof Amounts, keyof Amounts][] = [
+    ["sales", "sales_vat", "sales_total"],
+    ["purchase", "purchase_vat", "purchase_total"],
+    ["net", "net_vat", "net_total"],
+  ];
+  return (
+    <>
+      {cells.flatMap((keys, g) =>
+        keys.map((k, i) => {
+          const v = p[k] ?? 0;
+          const tone = g === 2 && v < 0 ? "text-rose-700" : i === 1 ? "text-slate-500" : strong ? "" : "text-slate-900";
+          return (
+            <TableCell key={k} className={`${CELL} ${i === 0 ? GROUP_EDGE : ""} text-right font-mono ${tone}`}>
+              {formatAmount(v)}
+            </TableCell>
+          );
+        }),
+      )}
+    </>
+  );
+}
+
 function StatCard({
   label,
   Icon,
@@ -376,6 +422,9 @@ function StatCard({
   loading,
   hint,
   negative,
+  vat,
+  vatLabel = "VAT",
+  total,
 }: {
   label: string;
   Icon: React.ComponentType<{ className?: string }>;
@@ -385,6 +434,9 @@ function StatCard({
   loading: boolean;
   hint?: string;
   negative?: boolean;
+  vat?: number;
+  vatLabel?: string;
+  total?: number;
 }) {
   return (
     <div className="bg-white rounded-xl ring-1 ring-slate-200/80 shadow-[0_1px_2px_rgb(15_23_42/0.04)] p-4 sm:p-5">
@@ -404,7 +456,19 @@ function StatCard({
           </>
         )}
       </div>
-      {hint && <p className="mt-1 text-[12px] text-slate-500">{hint}</p>}
+      <p className="mt-0.5 text-[12px] text-slate-500">Before VAT{hint ? ` · ${hint}` : ""}</p>
+      {!loading && vat !== undefined && total !== undefined && (
+        <dl className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-3 text-[12.5px]">
+          <div>
+            <dt className="text-slate-500">{vatLabel}</dt>
+            <dd className={`mt-0.5 font-semibold tabular ${vat < 0 ? "text-rose-700" : "text-slate-800"}`}>{formatAmount(vat)}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-500">With VAT</dt>
+            <dd className={`mt-0.5 font-semibold tabular ${total < 0 ? "text-rose-700" : "text-slate-800"}`}>{formatAmount(total)}</dd>
+          </div>
+        </dl>
+      )}
     </div>
   );
 }

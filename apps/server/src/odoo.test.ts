@@ -22,10 +22,10 @@ test("period keys come from range starts, values or month labels", () => {
 test("summary nets refunds and shows purchases as positive spend", () => {
   const s = buildSummary(
     [
-      { "invoice_date:month": ["2026-01-01", "January 2026"], move_type: "out_invoice", "amount_untaxed_signed:sum": 1000, __count: 4 },
-      { "invoice_date:month": ["2026-01-01", "January 2026"], move_type: "out_refund", "amount_untaxed_signed:sum": -100, __count: 1 },
-      { "invoice_date:month": ["2026-01-01", "January 2026"], move_type: "in_invoice", "amount_untaxed_signed:sum": -600, __count: 2 },
-      { "invoice_date:month": ["2026-01-01", "January 2026"], move_type: "in_refund", "amount_untaxed_signed:sum": 50, __count: 1 },
+      { "invoice_date:month": ["2026-01-01", "January 2026"], move_type: "out_invoice", "amount_untaxed_signed:sum": 1000, "amount_tax_signed:sum": 50, __count: 4 },
+      { "invoice_date:month": ["2026-01-01", "January 2026"], move_type: "out_refund", "amount_untaxed_signed:sum": -100, "amount_tax_signed:sum": -5, __count: 1 },
+      { "invoice_date:month": ["2026-01-01", "January 2026"], move_type: "in_invoice", "amount_untaxed_signed:sum": -600, "amount_tax_signed:sum": -30, __count: 2 },
+      { "invoice_date:month": ["2026-01-01", "January 2026"], move_type: "in_refund", "amount_untaxed_signed:sum": 50, "amount_tax_signed:sum": 2.5, __count: 1 },
       { "invoice_date:month": ["2026-03-01", "March 2026"], move_type: "out_invoice", "amount_untaxed_signed:sum": 200.125, __count: 1 },
     ],
     "month",
@@ -41,7 +41,18 @@ test("summary nets refunds and shows purchases as positive spend", () => {
   assert.equal(jan.sales_count, 4);
   assert.equal(jan.purchase_count, 2);
   assert.equal(s.periods[1]!.sales, 0);
-  assert.deepEqual(s.totals, { sales: 1100.13, purchase: 550, net: 550.13, sales_count: 5, purchase_count: 2 });
+  assert.deepEqual(
+    { sales_vat: jan.sales_vat, purchase_vat: jan.purchase_vat, net_vat: jan.net_vat, sales_total: jan.sales_total, purchase_total: jan.purchase_total, net_total: jan.net_total },
+    { sales_vat: 45, purchase_vat: 27.5, net_vat: 17.5, sales_total: 945, purchase_total: 577.5, net_total: 367.5 },
+    "VAT nets credit notes and refunds the same way, and totals include it",
+  );
+  assert.deepEqual(s.totals, {
+    sales: 1100.13, purchase: 550, net: 550.13,
+    sales_vat: 45, purchase_vat: 27.5, net_vat: 17.5,
+    sales_total: 1145.13, purchase_total: 577.5, net_total: 567.63,
+    sales_count: 5, purchase_count: 2,
+  });
+  assert.equal(s.periods[2]!.sales_vat, 0, "a group without VAT counts as none");
   assert.equal(s.currency, "AED");
 });
 
