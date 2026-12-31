@@ -918,19 +918,29 @@ export async function setClientRoles(roles: Record<string, ClientRole | null>): 
   );
 }
 
-/** Downloads the client list as a CSV file (opens in Excel). */
-export async function downloadClientExport(kind: ClientExportKind): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/clients/export?format=csv&type=${kind}`, { cache: "no-store" });
+/** Saves a file the server sends as an attachment, under the name it gives. */
+async function downloadFile(url: string, fallbackName: string): Promise<void> {
+  const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) await handleResponse(res);
-  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "clients.csv";
-  const url = URL.createObjectURL(await res.blob());
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  const blobUrl = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
-  a.href = url;
+  a.href = blobUrl;
   a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(blobUrl);
+}
+
+/** Downloads the client list as a CSV file (opens in Excel). */
+export function downloadClientExport(kind: ClientExportKind): Promise<void> {
+  return downloadFile(`${API_BASE}/api/clients/export?format=csv&type=${kind}`, "clients.csv");
+}
+
+/** Downloads an Outstanding account's statement split by month: PDF, or CSV (opens in Excel). */
+export function downloadMonthlyStatement(outstandingId: number, format: "pdf" | "csv"): Promise<void> {
+  return downloadFile(`${API_BASE}/api/v1/emails/monthly-pending/${outstandingId}/statement?format=${format}`, `Monthly_Statement_${outstandingId}.${format}`);
 }
 
 // ─── Bulk email: one email per client/vendor company, now or scheduled ─────────

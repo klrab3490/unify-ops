@@ -193,6 +193,33 @@ test("outstanding lines split invoices from payments and group by month", async 
   }
 });
 
+test("monthly statement downloads as a PDF or a CSV split by month", async () => {
+  const t = await setup();
+  try {
+    const pdf = await t.app.inject({ url: "/api/v1/emails/monthly-pending/10/statement" });
+    assert.equal(pdf.statusCode, 200);
+    assert.equal(pdf.headers["content-type"], "application/pdf");
+    assert.match(String(pdf.headers["content-disposition"]), /^attachment; filename="Monthly_Statement_Alpha_Trading_10_\d{4}-\d{2}-\d{2}\.pdf"$/);
+    assert.equal(pdf.rawPayload.subarray(0, 5).toString(), "%PDF-");
+
+    const csv = await t.app.inject({ url: "/api/v1/emails/monthly-pending/10/statement?format=csv" });
+    assert.equal(csv.statusCode, 200);
+    assert.match(String(csv.headers["content-type"]), /^text\/csv/);
+    const lines = csv.body.replace(/^\uFEFF/, "").split("\r\n");
+    assert.ok(lines.includes("Customer,Alpha Trading"));
+    assert.ok(lines.includes("Currency,AED"));
+    assert.ok(lines.some((l) => /^[A-Z][a-z]+ \d{4},INV\/2026\/0001,.*,Overdue \(30d\),500\.00,500\.00,500\.00,500\.00$/.test(l)), "invoice row under its month");
+    assert.ok(lines.some((l) => /^[A-Z][a-z]+ \d{4} total,1 invoice,,,,500\.00,500\.00,500\.00,500\.00$/.test(l)), "month subtotal");
+    assert.ok(lines.includes("Total,,,,,500.00,500.00,500.00,500.00"));
+    assert.ok(lines.some((l) => l.startsWith("PBNK1/2026/0001,") && l.endsWith(",Bank Transfer,100.00")), "payments listed");
+
+    assert.equal((await t.app.inject({ url: "/api/v1/emails/monthly-pending/10/statement?format=xlsx" })).statusCode, 400);
+    assert.equal((await t.app.inject({ url: "/api/v1/emails/monthly-pending/999/statement" })).statusCode, 404);
+  } finally {
+    await t.close();
+  }
+});
+
 test("customer statement reads open invoices with aging, and renders a PDF", async () => {
   const t = await setup();
   try {

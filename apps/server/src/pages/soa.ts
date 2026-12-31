@@ -12,6 +12,7 @@ import {
   today,
   type CompanyInfo,
 } from "./soa-statement.ts";
+import { monthlyStatementCsv, monthlyStatementFilename, monthlyStatementPdf, type MonthlyStatementData } from "./soa-monthly-statement.ts";
 
 /**
  * SOA pages (statements of account, the Companies on credit audit, To/CC routing,
@@ -1130,6 +1131,22 @@ export async function registerSoaPages(app: FastifyInstance, deps: PageDeps): Pr
       invoiced_pending: d.invoiced_pending, total_payments: d.total_payments, monthly_breakdown: d.monthly_breakdown,
       invoices: d.invoices, payments: d.payments, credit_limit: d.credit_limit, credit_terms: d.credit_terms, payment_terms: d.payment_terms,
     };
+  }));
+
+  // The Monthly Breakdown tab's statement as a file: ?format=pdf (default) or csv (opens in Excel).
+  app.get("/api/v1/emails/monthly-pending/:id/statement", handle(async ({ odoo }, req, reply) => {
+    const id = intParam(p(req).id);
+    const format = q(req).format ?? "pdf";
+    if (format !== "pdf" && format !== "csv") throw new HttpError(400, "format must be pdf or csv.");
+    const d = await deps.cached(req, reply, `outstanding-lines:${id}`, () => outstandingLines(odoo, id));
+    const comp = await company(odoo);
+    const data = d as unknown as MonthlyStatementData;
+    const name = monthlyStatementFilename(data, format);
+    const body = format === "pdf" ? await monthlyStatementPdf(data, comp) : monthlyStatementCsv(data, comp.currency);
+    return reply
+      .header("content-type", format === "pdf" ? "application/pdf" : "text/csv; charset=utf-8")
+      .header("content-disposition", `attachment; filename="${name}"`)
+      .send(body);
   }));
 
   app.get("/api/v1/emails/check-all-sent", handle(async (ctx, req, reply) => {
