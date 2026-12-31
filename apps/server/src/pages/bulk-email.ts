@@ -42,6 +42,9 @@ export interface CampaignResult {
   status: ResultStatus;
   mail_id?: number;
   error?: string;
+  /** "sent" was read back from Odoo. Sends before this field existed only asked Odoo to send, and
+   * Odoo doesn't report a refused send then, so those are checked once against Odoo. */
+  checked?: boolean;
 }
 
 export interface Campaign {
@@ -329,7 +332,12 @@ async function runCampaign(odoo: OdooPage, store: CampaignStore, c: Campaign, se
         scheduled_at: send.scheduled_at ?? undefined,
       });
       r.mail_id = sent.mail_id;
-      r.status = send.scheduled_at ? "scheduled" : "sent";
+      r.status = send.scheduled_at ? "scheduled" : statusFromMail(sent.state ?? "sent", null);
+      r.checked = true;
+      if (r.status === "failed") {
+        r.error = sent.failure_reason || "Odoo's mail server refused it.";
+        log.warn({ campaign: c.id, partner_id: r.partner_id, detail: r.error }, `Bulk email to ${r.name} failed`);
+      }
     } catch (err) {
       r.status = "failed";
       r.error = err instanceof Error ? err.message : String(err);
@@ -349,10 +357,27 @@ async function runCampaign(odoo: OdooPage, store: CampaignStore, c: Campaign, se
   await invalidate().catch(() => undefined);
 }
 
-/** Brings scheduled campaigns up to date with Odoo's mail queue (sent, failed, cancelled). */
+/**
+ * Sends these emails through Odoo now, a few at a time: failed ones go back to the queue first.
+ * Returns each email's state afterwards. Emails already sent or cancelled are left alone.
+ */
+export async function sendNow(odoo: OdooPage, ids: number[]): Promise<Map<number, Rec>> {
+  const before = await odoo.read("mail.mail", ids, ["state"]);
+  const retry = before.filter((m) => m.state === "exception").map((m) => m.id as number);
+  if (retry.length) await odoo.update("mail.mail", retry, { state: "outgoing", failure_reason: false });
+  const waiting = before.filter((m) => m.state === "outgoing" || m.state === "exception").map((m) => m.id as number);
+  for (let i = 0; i < waiting.length; i += 10) await odoo.action("mail.mail", "send", waiting.slice(i, i + 10));
+  const after = await odoo.read("mail.mail", ids, ["state", "failure_reason"]);
+  return new Map(after.map((m) => [m.id as number, m]));
+}
+
+/** A result whose state in Odoo may still change, or was never read back. */
+const unsettled = (r: CampaignResult) => !!r.mail_id && (["scheduled", "queued"].includes(r.status) || (r.status === "sent" && !r.checked));
+
+/** Brings campaigns up to date with Odoo's mail queue (sent, failed, cancelled). */
 async function refreshStatuses(odoo: OdooPage, store: CampaignStore, campaigns: Campaign[]): Promise<Campaign[]> {
-  const live = campaigns.filter((c) => c.scheduled_at && c.state !== "sending" && c.results.some((r) => r.mail_id && ["scheduled", "queued"].includes(r.status)));
-  const ids = live.flatMap((c) => c.results.filter((r) => r.mail_id && ["scheduled", "queued"].includes(r.status)).map((r) => r.mail_id!));
+  const live = campaigns.filter((c) => c.state !== "sending" && c.results.some(unsettled));
+  const ids = live.flatMap((c) => c.results.filter(unsettled).map((r) => r.mail_id!));
   if (!ids.length) return campaigns;
   let mails: Rec[];
   try {
@@ -364,10 +389,14 @@ async function refreshStatuses(odoo: OdooPage, store: CampaignStore, campaigns: 
   for (const c of live) {
     let changed = false;
     for (const r of c.results) {
-      if (!r.mail_id || !["scheduled", "queued"].includes(r.status)) continue;
-      const m = byId.get(r.mail_id);
+      if (!unsettled(r)) continue;
+      const m = byId.get(r.mail_id!);
       // A mail.mail that's gone was sent and cleaned up by Odoo (or deleted there).
       const status = m ? statusFromMail(m.state, c.scheduled_at) : "sent";
+      if (!r.checked) {
+        r.checked = true;
+        changed = true;
+      }
       if (status !== r.status) {
         r.status = status;
         if (status === "failed") r.error = text(m?.failure_reason) || "Odoo couldn't send it.";
@@ -469,6 +498,38 @@ export async function registerBulkEmailPages(app: FastifyInstance, deps: PageDep
     if (!c) return reply.code(404).send({ detail: "That send wasn't found." });
     const [fresh] = await refreshStatuses(odoo, s, [c]);
     return { campaign: fresh };
+  });
+
+  // Send now what is still waiting (scheduled or queued) and retry what Odoo's mail server refused.
+  app.post<{ Params: { id: string } }>("/api/bulk-email/campaigns/:id/send-now", async (req, reply) => {
+    const odoo = deps.odoo(req, reply);
+    const sourceId = deps.sourceId();
+    if (!odoo || !sourceId) return reply;
+    const s = store(sourceId);
+    const c = (await s.list()).find((x) => x.id === req.params.id);
+    if (!c) return reply.code(404).send({ detail: "That send wasn't found." });
+    if (c.state === "sending") return reply.code(409).send({ detail: "It's still being sent. Try again in a moment." });
+    const todo = c.results.filter((r) => r.mail_id && ["scheduled", "queued", "failed"].includes(r.status));
+    if (!todo.length) return reply.code(409).send({ detail: "Nothing is waiting or failed in this send." });
+    try {
+      const sent = await sendNow(odoo, todo.map((r) => r.mail_id!));
+      for (const r of todo) {
+        const m = sent.get(r.mail_id!);
+        const status = m ? statusFromMail(m.state, null) : "sent";
+        r.status = status;
+        r.checked = true;
+        r.error = status === "failed" ? text(m?.failure_reason) || "Odoo's mail server refused it." : undefined;
+      }
+      if (c.state === "cancelled" && todo.some((r) => r.status === "sent")) c.state = "done";
+      await s.save(c);
+      const failed = todo.filter((r) => r.status === "failed").length;
+      req.log.info({ campaign: c.id, sent: todo.length - failed, failed }, `Bulk email "${c.subject}" sent now: ${todo.length - failed} of ${todo.length}`);
+      await deps.invalidate();
+      return { campaign: c };
+    } catch (err) {
+      if (err instanceof OdooToolError) return reply.code(502).send({ detail: err.message });
+      throw err;
+    }
   });
 
   // Call off a scheduled send: emails still waiting in Odoo's queue are cancelled; ones already sent stay sent.

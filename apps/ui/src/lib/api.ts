@@ -919,10 +919,24 @@ export async function setClientRoles(roles: Record<string, ClientRole | null>): 
 }
 
 /** Saves a file the server sends as an attachment, under the name it gives. */
+/** The download name from Content-Disposition: filename* (UTF-8, e.g. Arabic names) first, then filename. */
+export function filenameFrom(disposition: string | null): string | null {
+  if (!disposition) return null;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  if (star) {
+    try {
+      return decodeURIComponent(star.trim());
+    } catch {
+      // Malformed encoding: use the plain filename.
+    }
+  }
+  return /filename="([^"]+)"/i.exec(disposition)?.[1] ?? null;
+}
+
 async function downloadFile(url: string, fallbackName: string): Promise<void> {
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) await handleResponse(res);
-  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  const name = filenameFrom(res.headers.get("content-disposition")) ?? fallbackName;
   const blobUrl = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = blobUrl;
@@ -1011,6 +1025,12 @@ export async function fetchBulkCampaign(id: string): Promise<BulkCampaign> {
 
 export async function cancelBulkCampaign(id: string): Promise<BulkCampaign> {
   const res = await fetch(`${API_BASE}/api/bulk-email/campaigns/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+  return (await handleResponse<{ campaign: BulkCampaign }>(res)).campaign;
+}
+
+/** Sends now what is still waiting (scheduled or queued) and retries the emails Odoo's mail server refused. */
+export async function sendBulkCampaignNow(id: string): Promise<BulkCampaign> {
+  const res = await fetch(`${API_BASE}/api/bulk-email/campaigns/${encodeURIComponent(id)}/send-now`, { method: "POST" });
   return (await handleResponse<{ campaign: BulkCampaign }>(res)).campaign;
 }
 

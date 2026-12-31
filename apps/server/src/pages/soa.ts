@@ -12,7 +12,7 @@ import {
   today,
   type CompanyInfo,
 } from "./soa-statement.ts";
-import { monthlyStatementCsv, monthlyStatementFilename, monthlyStatementPdf, type MonthlyStatementData } from "./soa-monthly-statement.ts";
+import { attachmentDisposition, monthlyStatementCsv, monthlyStatementFilename, monthlyStatementPdf, type MonthlyStatementData } from "./soa-monthly-statement.ts";
 
 /**
  * SOA pages (statements of account, the Companies on credit audit, To/CC routing,
@@ -1145,7 +1145,7 @@ export async function registerSoaPages(app: FastifyInstance, deps: PageDeps): Pr
     const body = format === "pdf" ? await monthlyStatementPdf(data, comp) : monthlyStatementCsv(data, comp.currency);
     return reply
       .header("content-type", format === "pdf" ? "application/pdf" : "text/csv; charset=utf-8")
-      .header("content-disposition", `attachment; filename="${name}"`)
+      .header("content-disposition", attachmentDisposition(name))
       .send(body);
   }));
 

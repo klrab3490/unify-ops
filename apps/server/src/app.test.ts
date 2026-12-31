@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,6 +17,7 @@ test("health is public and reports the version", async () => {
   const res = await app.inject({ method: "GET", url: "/api/health" });
   assert.equal(res.statusCode, 200);
   assert.equal(res.json().status, "ok");
+  assert.equal(res.json().version, JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
   await app.close();
 });
 

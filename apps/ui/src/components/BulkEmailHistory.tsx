@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CalendarClock, ChevronDown, ChevronRight, Loader2, RefreshCw, Send } from "lucide-react";
+import { CalendarClock, ChevronDown, ChevronRight, Loader2, RefreshCw, RotateCw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { BulkCampaign, BulkResultStatus, cancelBulkCampaign, fetchBulkCampaigns } from "@/lib/api";
+import { BulkCampaign, BulkResultStatus, cancelBulkCampaign, fetchBulkCampaigns, sendBulkCampaignNow } from "@/lib/api";
 
 const STATUS_LABEL: Record<BulkResultStatus, string> = {
   pending: "Waiting",
@@ -35,6 +35,13 @@ function counts(c: BulkCampaign) {
 /** Can still be called off: scheduled, and some emails are still waiting in Odoo's queue. */
 const cancellable = (c: BulkCampaign) => !!c.scheduled_at && c.state === "done" && c.results.some((r) => r.status === "scheduled" || r.status === "queued");
 
+/** Emails still in Odoo's queue (scheduled, or due and waiting for Odoo's mail queue). */
+const waitingCount = (c: BulkCampaign) => (c.state === "sending" ? 0 : c.results.filter((r) => r.mail_id && (r.status === "scheduled" || r.status === "queued")).length);
+/** Emails Odoo's mail server refused; they can be sent again. */
+const retryableCount = (c: BulkCampaign) => (c.state === "sending" ? 0 : c.results.filter((r) => r.mail_id && r.status === "failed").length);
+
+type Confirming = { campaign: BulkCampaign; action: "cancel" | "send" };
+
 /** Bulk emails sent and scheduled from Unify Ops, with each company's result. */
 export function BulkEmailHistory({
   open,
@@ -50,8 +57,8 @@ export function BulkEmailHistory({
   const [campaigns, setCampaigns] = useState<BulkCampaign[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<BulkCampaign | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  const [confirming, setConfirming] = useState<Confirming | null>(null);
+  const [working, setWorking] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -76,17 +83,29 @@ export function BulkEmailHistory({
     };
   }, [open, onError]);
 
-  const cancel = async (c: BulkCampaign) => {
-    setCancelling(true);
+  const run = async ({ campaign: c, action }: Confirming) => {
+    setWorking(true);
     try {
-      const after = await cancelBulkCampaign(c.id);
-      const n = after.results.filter((r) => r.status === "cancelled").length;
-      onNotify(`Cancelled ${n} scheduled email${n === 1 ? "" : "s"}.`);
-      setCampaigns((list) => list?.map((x) => (x.id === after.id ? after : x)) ?? null);
+      if (action === "cancel") {
+        const after = await cancelBulkCampaign(c.id);
+        const n = after.results.filter((r) => r.status === "cancelled").length;
+        onNotify(`Cancelled ${n} scheduled email${n === 1 ? "" : "s"}.`);
+        setCampaigns((list) => list?.map((x) => (x.id === after.id ? after : x)) ?? null);
+      } else {
+        const ids = new Set(c.results.filter((r) => r.mail_id && ["scheduled", "queued", "failed"].includes(r.status)).map((r) => r.partner_id));
+        const after = await sendBulkCampaignNow(c.id);
+        const done = after.results.filter((r) => ids.has(r.partner_id));
+        const failed = done.filter((r) => r.status === "failed").length;
+        const sent = done.length - failed;
+        if (failed) onError(`Sent ${sent} of ${done.length}. ${failed} still failed: open the send to see Odoo's reason.`);
+        else onNotify(`Sent ${sent} email${sent === 1 ? "" : "s"}.`);
+        setCampaigns((list) => list?.map((x) => (x.id === after.id ? after : x)) ?? null);
+        setExpanded(failed ? after.id : null);
+      }
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     } finally {
-      setCancelling(false);
+      setWorking(false);
       setConfirming(null);
     }
   };
@@ -139,11 +158,19 @@ export function BulkEmailHistory({
                             ))}
                           </div>
                         </div>
-                        {cancellable(c) && (
-                          <Button variant="outline" size="sm" onClick={() => setConfirming(c)}>
-                            Cancel send
-                          </Button>
-                        )}
+                        <div className="flex shrink-0 gap-2">
+                          {waitingCount(c) + retryableCount(c) > 0 && (
+                            <Button variant="outline" size="sm" onClick={() => setConfirming({ campaign: c, action: "send" })}>
+                              {retryableCount(c) && !waitingCount(c) ? <RotateCw className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                              {retryableCount(c) && !waitingCount(c) ? `Retry failed (${retryableCount(c)})` : "Send now"}
+                            </Button>
+                          )}
+                          {cancellable(c) && (
+                            <Button variant="outline" size="sm" onClick={() => setConfirming({ campaign: c, action: "cancel" })}>
+                              Cancel send
+                            </Button>
+                          )}
+                        </div>
                       </div>
                       {open && (
                         <ul className="mt-2 ml-7 space-y-1">
@@ -168,24 +195,39 @@ export function BulkEmailHistory({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={!!confirming} onOpenChange={(o) => !o && !cancelling && setConfirming(null)}>
+      <AlertDialog open={!!confirming} onOpenChange={(o) => !o && !working && setConfirming(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel this scheduled email?</AlertDialogTitle>
-            <AlertDialogDescription>
-              “{confirming?.subject}” won&apos;t go to the companies still waiting. Any that Odoo already sent stay sent.
-            </AlertDialogDescription>
+            {confirming?.action === "send" ? (
+              <>
+                <AlertDialogTitle>Send {waitingCount(confirming.campaign) + retryableCount(confirming.campaign)} emails now?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  “{confirming.campaign.subject}”
+                  {waitingCount(confirming.campaign) > 0 && <> goes to the {waitingCount(confirming.campaign)} companies still waiting in Odoo&apos;s queue</>}
+                  {waitingCount(confirming.campaign) > 0 && retryableCount(confirming.campaign) > 0 && <>, and</>}
+                  {retryableCount(confirming.campaign) > 0 && <> is sent again to the {retryableCount(confirming.campaign)} companies Odoo&apos;s mail server refused</>}
+                  . Companies that already got it aren&apos;t emailed again.
+                </AlertDialogDescription>
+              </>
+            ) : (
+              <>
+                <AlertDialogTitle>Cancel this scheduled email?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  “{confirming?.campaign.subject}” won&apos;t go to the companies still waiting. Any that Odoo already sent stay sent.
+                </AlertDialogDescription>
+              </>
+            )}
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={cancelling}>Keep it</AlertDialogCancel>
+            <AlertDialogCancel disabled={working}>{confirming?.action === "send" ? "Not now" : "Keep it"}</AlertDialogCancel>
             <AlertDialogAction
-              disabled={cancelling}
+              disabled={working}
               onClick={(e) => {
                 e.preventDefault();
-                if (confirming) void cancel(confirming);
+                if (confirming) void run(confirming);
               }}
             >
-              {cancelling && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Cancel send
+              {working && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {confirming?.action === "send" ? "Send now" : "Cancel send"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

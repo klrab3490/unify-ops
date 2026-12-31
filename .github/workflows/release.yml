@@ -62,6 +62,9 @@ jobs:
             target: --win
           - os: ubuntu-latest
             target: --linux
+          # Apple silicon and Intel .dmg files, signed ad-hoc (see electron-builder.yml).
+          - os: macos-latest
+            target: --mac
     runs-on: ${{ matrix.os }}
     env:
       # Unsigned builds until signing certificates are configured.
@@ -82,12 +85,23 @@ jobs:
           pnpm prepare-resources
           pnpm exec electron-builder ${{ matrix.target }} --publish never \
             -c.extraMetadata.version=${{ needs.version.outputs.version }}
+      # Start the packaged app (both of its services) before anything is published: an installer
+      # with missing files fails here instead of on people's machines.
+      - name: Smoke test the packaged app
+        if: runner.os != 'Linux'
+        working-directory: apps/desktop
+        run: node scripts/smoke-packaged.mjs
+      - name: Smoke test the packaged app
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: xvfb-run -a node scripts/smoke-packaged.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.os }}
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.AppImage
+            apps/desktop/release/*.dmg
           if-no-files-found: error
 
   server-image:

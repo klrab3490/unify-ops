@@ -628,8 +628,19 @@ export function createOdooMcpServer(rpc: OdooRpc, creds: Pick<OdooCredentials, "
       const created = await rpc.call<number | number[]>("mail.mail", "create", { vals_list: [vals] });
       const mailId = Array.isArray(created) ? created[0]! : created;
       // A scheduled email stays queued; Odoo's mail queue sends it once its time has come.
-      if (!scheduled) await rpc.call("mail.mail", "send", {}, [mailId]);
-      return scheduled ? { mail_id: mailId, attachment_ids: attachmentIds, scheduled_date: scheduled } : { mail_id: mailId, attachment_ids: attachmentIds };
+      if (scheduled) return { mail_id: mailId, attachment_ids: attachmentIds, scheduled_date: scheduled, state: "outgoing" };
+      await rpc.call("mail.mail", "send", {}, [mailId]);
+      // send() doesn't raise when the mail server refuses: Odoo marks the email "exception" instead.
+      const [after] = await rpc
+        .call<{ state?: string; failure_reason?: string | false }[]>("mail.mail", "search_read", { domain: [["id", "=", mailId]], fields: ["state", "failure_reason"] })
+        .catch(() => []);
+      return {
+        mail_id: mailId,
+        attachment_ids: attachmentIds,
+        // Gone after sending means Odoo sent it and deleted it; unreadable, assume sent as before.
+        state: after?.state ?? "sent",
+        failure_reason: after?.failure_reason || null,
+      };
     }),
   );
 

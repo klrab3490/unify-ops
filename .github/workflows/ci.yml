@@ -22,6 +22,28 @@ jobs:
       - run: pnpm -r build
       - run: pnpm --filter @unify-ops/desktop prepare-resources
 
+  desktop-package:
+    name: Desktop package starts
+    runs-on: ubuntu-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r build
+      # Package the Linux app (no installer) and start it, so packaging mistakes show up on the PR.
+      - name: Package and smoke test
+        working-directory: apps/desktop
+        run: |
+          pnpm prepare-resources
+          pnpm exec electron-builder --linux dir --publish never
+          xvfb-run -a node scripts/smoke-packaged.mjs
+
   server-image:
     name: Server Docker image
     runs-on: ubuntu-latest
