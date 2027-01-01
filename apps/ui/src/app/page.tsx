@@ -11,6 +11,7 @@ import { CompanyView } from "@/components/CompanyView";
 import { PriceListsView } from "@/components/PriceListsView";
 import { UnmappedPaymentsView } from "@/components/UnmappedPaymentsView";
 import { ProductReportView } from "@/components/ProductReportView";
+import { BankCashView } from "@/components/BankCashView";
 import { SummaryView } from "@/components/SummaryView";
 import { DataSourcesDialog } from "@/components/DataSourcesDialog";
 import { SetupGate } from "@/components/SetupFlow";
@@ -49,6 +50,7 @@ import {
   Building2,
   Tag,
   CreditCard,
+  Landmark,
   MessageSquareQuote,
   Mail,
   CheckCircle2,
@@ -111,7 +113,7 @@ export default function DashboardPage() {
 
   // Active Main Tab
   const [activeTab, setActiveTab] = useState<
-    "summary" | "dispatcher" | "monthly" | "audit" | "company" | "pricelists" | "unmapped_payments" | "product_report" | "customers" | "logs"
+    "summary" | "dispatcher" | "monthly" | "audit" | "company" | "pricelists" | "unmapped_payments" | "bank_cash" | "product_report" | "customers" | "logs"
   >("summary");
 
   // Template and Customization
@@ -517,6 +519,7 @@ export default function DashboardPage() {
     { id: "monthly" as const, label: "Monthly breakdown", Icon: CalendarRange },
     { id: "audit" as const, label: "Delivery audit", Icon: ShieldCheck, dot: auditData?.all_emails_sent ? "bg-emerald-500" : "bg-amber-500" },
     { id: "unmapped_payments" as const, label: "Unmapped payments", Icon: CreditCard },
+    { id: "bank_cash" as const, label: "Bank & cash", Icon: Landmark },
     { id: "product_report" as const, label: "Product report", Icon: BarChart3 },
     { id: "pricelists" as const, label: "Price lists", Icon: Tag },
     { id: "customers" as const, label: "Customers", Icon: Users },
@@ -621,6 +624,8 @@ export default function DashboardPage() {
                   ? "Price lists & product rates"
                   : activeTab === "unmapped_payments"
                   ? "Unmapped customer receipts"
+                  : activeTab === "bank_cash"
+                  ? "Bank & cash ledger"
                   : activeTab === "product_report"
                   ? "Product report"
                   : activeTab === "customers"
@@ -638,6 +643,8 @@ export default function DashboardPage() {
                   ? "View, edit, and add custom customer price lists and product rates directly in Odoo"
                   : activeTab === "unmapped_payments"
                   ? "Payments received from customers that haven't been allocated to open invoices yet"
+                  : activeTab === "bank_cash"
+                  ? "Current balance of every bank and cash account, and every amount in and out with who it was paid to or received from"
                   : activeTab === "product_report"
                   ? "Track how many units of a product were purchased, sold, and how many times the product line was used"
                   : activeTab === "customers"
@@ -1344,6 +1351,13 @@ export default function DashboardPage() {
         {activeTab === "unmapped_payments" && (
           <div className="animate-fade-up">
             <UnmappedPaymentsView key={dataVersion} onToast={addToast} />
+          </div>
+        )}
+
+        {/* BANK & CASH: balances and the ledger of money in and out */}
+        {activeTab === "bank_cash" && (
+          <div className="animate-fade-up">
+            <BankCashView key={dataVersion} onToast={addToast} />
           </div>
         )}
 

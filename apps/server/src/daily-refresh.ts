@@ -96,7 +96,9 @@ async function urlsToWarm(get: (url: string) => Promise<unknown>): Promise<strin
   const sources = (await get("/api/sources")) as { active_id?: string | null; sources?: { id: string; kind: string }[] };
   const active = sources.sources?.find((s) => s.id === sources.active_id && s.kind === "odoo");
   if (!active) return [];
-  const year = new Date().getFullYear();
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = `${year}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const audits = ["debtor", "creditor", "all"].map(
     (t) => `/api/v1/emails/audit-outstanding?min_balance=0.01&period=this_month&min_invoice_age_days=30&partner_type=${t}`,
   );
@@ -110,6 +112,8 @@ async function urlsToWarm(get: (url: string) => Promise<unknown>): Promise<strin
     "/api/v1/emails/skipped-accounts",
     "/api/soa/templates",
     "/api/v1/payments/unmapped",
+    "/api/v1/bank-cash/accounts",
+    `/api/v1/bank-cash/ledger?type=all&month=${month}`,
     "/api/v1/pricelists",
     "/api/v1/pricelists/companies-overview",
     "/api/v1/pricelists/items/all",
