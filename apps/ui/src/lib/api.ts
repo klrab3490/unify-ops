@@ -10,6 +10,7 @@ import {
   SourceCompany,
 } from "@/types/data-sources";
 import { ProductSearchItem, ProductSummaryResponse, SummaryDataSource } from "@/types/summary";
+import { BankCashAccountsResponse, BankCashLedgerResponse } from "@/types/bank-cash";
 import {
   OdooInstanceUpsertPayload,
   OdooTestResponse,
@@ -556,6 +557,34 @@ export async function fetchProductSummaryReport(options: {
   const url = `${API_BASE}/api/v1/summary/product-report?${params.toString()}`;
   const res = await fetch(url, { cache: "no-store" });
   return handleResponse<ProductSummaryResponse>(res);
+}
+
+// ─── Bank & Cash API ─────────────────────────────────────────────────────────
+
+export async function fetchBankCashAccounts(refresh: boolean = false): Promise<BankCashAccountsResponse> {
+  const res = await fetch(`${API_BASE}/api/v1/bank-cash/accounts${refresh ? "?refresh=true" : ""}`, { cache: "no-store" });
+  return handleResponse<BankCashAccountsResponse>(res);
+}
+
+export async function fetchBankCashLedger(options: {
+  /** A journal id, or "bank" / "cash" / "all". */
+  scope: number | "bank" | "cash" | "all";
+  month?: string;
+  year?: number;
+  dateFrom?: string;
+  dateTo?: string;
+  refresh?: boolean;
+}): Promise<BankCashLedgerResponse> {
+  const params = new URLSearchParams();
+  if (typeof options.scope === "number") params.append("journal_id", String(options.scope));
+  else params.append("type", options.scope);
+  if (options.month) params.append("month", options.month);
+  if (options.year !== undefined) params.append("year", String(options.year));
+  if (options.dateFrom) params.append("date_from", options.dateFrom);
+  if (options.dateTo) params.append("date_to", options.dateTo);
+  if (options.refresh) params.append("refresh", "true");
+  const res = await fetch(`${API_BASE}/api/v1/bank-cash/ledger?${params.toString()}`, { cache: "no-store" });
+  return handleResponse<BankCashLedgerResponse>(res);
 }
 
 // ─── Setup & Version API ─────────────────────────────────────────────────────
