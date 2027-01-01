@@ -6,6 +6,17 @@ is built, so add the section in the same change as the version bump.
 
 Write for the person using the app: what they'll notice, not how it was built.
 
+## 0.1.8
+
+### New
+
+- **Bank & cash** tab: the current balance of every bank and cash account (with bank, cash and
+  overall totals), and a ledger of every amount in and out: who it was paid to or received from,
+  what it was for, and the balance after each one, starting from the period's opening balance.
+  Pick an account or all of them, a month, year or custom dates, filter money in or out, search,
+  and export to CSV. Payments registered in Odoo but not yet matched to a bank statement are
+  included in the balance and marked **Not on statement yet**.
+
 ## 0.1.7
 
 ### Fixed
