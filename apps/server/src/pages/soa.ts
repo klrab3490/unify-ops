@@ -596,6 +596,8 @@ export async function outstandingLines(odoo: OdooPage, id: number) {
       // On a payable account, bills are negative and payments positive: flip them.
       const inv = num(ld.invoice_amount) * sign;
       const out = num(ld.outstanding_amount) * sign;
+      // Odoo keeps fully settled lines (e.g. after a reconcile) at 0 until its next rebuild: nothing is due on them.
+      if (Math.abs(out) < 0.005) continue;
       const name = String(ld.name || "");
       const isPayment = inv < 0 || out < 0 || /^(PBNK|PCSH|PAY|BNK|CSH)/.test(name);
       const date = (ld.date as string) || (ld.due_date as string) || "";
