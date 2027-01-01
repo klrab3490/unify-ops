@@ -83,6 +83,10 @@ class FakeOdoo implements Partial<OdooPage> {
   async sendEmail() {
     return { mail_id: 1, attachment_ids: [] };
   }
+  async writeOff(req: Parameters<OdooPage["writeOff"]>[0]) {
+    this.calls.push({ op: "writeOff", model: "account.move", args: req });
+    return { move_id: 700, move_name: "MISC/2027/01/0001", state: "posted", amount: 1124.79, writeoff_account: "400035 Write Off", remaining_open: 0 };
+  }
 }
 
 function seed(): Record<string, Rec[]> {
@@ -102,6 +106,7 @@ function seed(): Record<string, Rec[]> {
     "account.move.line#product": [],
     "res.company": [{ id: 1, name: "Acme Gases", email: "hi@acme.ae", phone: false, website: false, vat: "100", company_registry: false, street: false, street2: false, city: "Dubai", zip: false, state_id: false, country_id: [2, "UAE"], currency_id: [130, "AED"] }],
     "res.country": [{ id: 2, name: "United Arab Emirates", code: "AE" }],
+    "account.account": [{ id: 88, code: "400035", name: "Write Off" }],
     "res.country.state": [{ id: 9, name: "Dubai", code: "DU", country_id: [2, "UAE"] }],
   };
 }
@@ -290,5 +295,21 @@ test("health reports the Odoo source in use, and no source", async () => {
     assert.deepEqual((await b.app.inject({ method: "GET", url: "/api/v1/companies/logo" })).json(), { company_name: null, logo_data_url: null });
   } finally {
     await b.close();
+  }
+});
+
+test("write-off: account by code, checked input, stored pages dropped", async () => {
+  const { app, odoo, close } = await setup();
+  try {
+    const res = await app.inject({ method: "POST", url: "/api/v1/payments/write-off", payload: { line_ids: [27522, 29935], writeoff_account_code: "400035", date: "2027-01-01", label: "Write-off" } });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual([res.json().success, res.json().move_name, res.json().remaining_open], [true, "MISC/2027/01/0001", 0]);
+    const call = odoo.calls.find((c) => c.op === "writeOff")!;
+    assert.deepEqual(call.args, { line_ids: [27522, 29935], writeoff_account_id: 88, date: "2027-01-01", label: "Write-off" });
+    assert.equal((await app.inject({ method: "POST", url: "/api/v1/payments/write-off", payload: { line_ids: [], writeoff_account_id: 88 } })).statusCode, 422);
+    assert.equal((await app.inject({ method: "POST", url: "/api/v1/payments/write-off", payload: { line_ids: [1], writeoff_account_code: "999" } })).statusCode, 404);
+    assert.equal((await app.inject({ method: "POST", url: "/api/v1/payments/write-off", payload: { line_ids: [1], writeoff_account_id: 88, date: "01/01/2027" } })).statusCode, 422);
+  } finally {
+    await close();
   }
 });

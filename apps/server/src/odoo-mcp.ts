@@ -536,6 +536,79 @@ export function createOdooMcpServer(rpc: OdooRpc, creds: Pick<OdooCredentials, "
     }),
   );
 
+  server.registerTool(
+    "write_off_lines",
+    {
+      description:
+        "Write off what is left open on some journal items: posts one balanced entry (Miscellaneous journal) " +
+        "moving their open amount to a write-off account, then reconciles it with them. The lines must be posted, " +
+        "not yet reconciled, on the same reconcilable account and for the same partner.",
+      inputSchema: {
+        line_ids: z.array(z.number().int().positive()).min(1).max(50),
+        writeoff_account_id: z.number().int().positive(),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD; default today"),
+        label: z.string().max(200).optional(),
+      },
+      annotations: changes,
+    },
+    tool(async (a: { line_ids: number[]; writeoff_account_id: number; date?: string; label?: string }) => {
+      const ids = [...new Set(a.line_ids)];
+      const lines = await rpc.call<Record<string, unknown>[]>("account.move.line", "read", {
+        fields: ["id", "account_id", "partner_id", "parent_state", "reconciled", "amount_residual", "company_id", "move_name"],
+      }, ids);
+      if (lines.length !== ids.length) throw new OdooRpcError("Some of those journal items don't exist.");
+      const one = <T>(pick: (l: Record<string, unknown>) => T, what: string): T => {
+        const vals = [...new Set(lines.map((l) => JSON.stringify(pick(l))))];
+        if (vals.length !== 1) throw new OdooRpcError(`The lines must all have the same ${what}.`);
+        return pick(lines[0]!);
+      };
+      const m2o = (v: unknown) => (Array.isArray(v) ? (v[0] as number) : null);
+      const account = one((l) => m2o(l.account_id), "account");
+      const partner = one((l) => m2o(l.partner_id), "partner");
+      const company = one((l) => m2o(l.company_id), "company");
+      if (account === null) throw new OdooRpcError("The lines have no account.");
+      for (const l of lines) {
+        if (l.parent_state !== "posted") throw new OdooRpcError(`${String(l.move_name)} isn't posted.`);
+        if (l.reconciled) throw new OdooRpcError(`${String(l.move_name)} is already fully reconciled.`);
+      }
+      const [acc] = await rpc.call<Record<string, unknown>[]>("account.account", "read", { fields: ["reconcile"] }, [account]);
+      if (!acc?.reconcile) throw new OdooRpcError("The lines' account can't be reconciled.");
+      const [wo] = await rpc.call<Record<string, unknown>[]>("account.account", "read", { fields: ["id", "display_name", "reconcile"] }, [a.writeoff_account_id]);
+      if (!wo) throw new OdooRpcError(`Write-off account #${a.writeoff_account_id} not found.`);
+      if (a.writeoff_account_id === account) throw new OdooRpcError("The write-off account must differ from the lines' account.");
+      const open = Math.round(lines.reduce((s, l) => s + Number(l.amount_residual ?? 0), 0) * 100) / 100;
+      if (open === 0) throw new OdooRpcError("Nothing is left open on those lines.");
+      // Miscellaneous Operations (MISC), not whichever general journal sorts first (often Tax Adjustments).
+      const general = await rpc.call<{ id: number; code: string; name: string }[]>("account.journal", "search_read", {
+        domain: [["type", "=", "general"], ...(company !== null ? [["company_id", "=", company]] : [])], fields: ["id", "code", "name"], order: "sequence, id",
+      });
+      const journals = [
+        general.find((j) => j.code === "MISC") ?? general.find((j) => /miscellaneous/i.test(String(j.name))),
+      ].filter((j): j is { id: number; code: string; name: string } => !!j);
+      if (!journals[0]) throw new OdooRpcError("No Miscellaneous Operations journal found.");
+      const label = a.label?.trim() || `Write-off ${lines.map((l) => String(l.move_name)).join(", ")}`;
+      const amt = Math.abs(open);
+      // Open debit (e.g. an overpaid vendor) is cleared with a credit on the same account, and the reverse.
+      const clear = { account_id: account, partner_id: partner || false, name: label, debit: open < 0 ? amt : 0, credit: open > 0 ? amt : 0 };
+      const expense = { account_id: a.writeoff_account_id, partner_id: partner || false, name: label, debit: open > 0 ? amt : 0, credit: open < 0 ? amt : 0 };
+      const created = await rpc.call<number | number[]>("account.move", "create", {
+        vals_list: [{ move_type: "entry", journal_id: journals[0].id, date: a.date, ref: label, line_ids: [[0, 0, clear], [0, 0, expense]] }],
+      });
+      const moveId = Array.isArray(created) ? created[0]! : created;
+      await rpc.call("account.move", "action_post", {}, [moveId]);
+      const mine = await rpc.call<{ id: number }[]>("account.move.line", "search_read", {
+        domain: [["move_id", "=", moveId], ["account_id", "=", account]], fields: ["id"], limit: 1,
+      });
+      await rpc.call("account.move.line", "reconcile", {}, [mine[0]!.id, ...ids]);
+      const [move] = await rpc.call<Record<string, unknown>[]>("account.move", "read", { fields: ["name", "state"] }, [moveId]);
+      const after = await rpc.call<Record<string, unknown>[]>("account.move.line", "read", { fields: ["amount_residual"] }, ids);
+      return {
+        move_id: moveId, move_name: move?.name, state: move?.state, amount: amt, writeoff_account: wo.display_name,
+        remaining_open: Math.round(after.reduce((s, l) => s + Number(l.amount_residual ?? 0), 0) * 100) / 100,
+      };
+    }),
+  );
+
   /** Creates binary attachments for one outgoing email; ir.attachment is otherwise unreachable. */
   async function attach(files: { name: string; content_base64: string; res_model?: string; res_id?: number }[] = []) {
     const ids: number[] = [];

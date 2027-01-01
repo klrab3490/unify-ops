@@ -177,6 +177,36 @@ function registerUnmappedPayments(app: FastifyInstance, deps: PageDeps) {
     }
   });
 
+  // Writes off what's left open on journal items (same partner and account): one posted entry to a
+  // write-off account, reconciled with them. Give the account by id or by code.
+  app.post<{ Body: { line_ids?: unknown; writeoff_account_id?: unknown; writeoff_account_code?: unknown; date?: unknown; label?: unknown } }>(
+    "/api/v1/payments/write-off",
+    async (req, reply) => {
+      const b = req.body ?? {};
+      const ids = Array.isArray(b.line_ids) ? [...new Set(b.line_ids.map(Number))] : [];
+      if (!ids.length || !ids.every((i) => Number.isInteger(i) && i > 0)) return reply.code(422).send({ detail: "line_ids must be journal item ids." });
+      if (b.date !== undefined && (typeof b.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(b.date))) return reply.code(422).send({ detail: "date is YYYY-MM-DD." });
+      if (b.label !== undefined && typeof b.label !== "string") return reply.code(422).send({ detail: "label must be text." });
+      const odoo = deps.odoo(req, reply);
+      if (!odoo) return reply;
+      try {
+        let accountId = Number(b.writeoff_account_id);
+        if (!Number.isInteger(accountId) || accountId <= 0) {
+          const code = typeof b.writeoff_account_code === "string" ? b.writeoff_account_code.trim() : "";
+          if (!code) return reply.code(422).send({ detail: "Give writeoff_account_id or writeoff_account_code." });
+          const [acc] = await odoo.search("account.account", [["code", "=", code]], { fields: ["id"], limit: 1 });
+          if (!acc) return reply.code(404).send({ detail: `No account with code ${code}.` });
+          accountId = acc.id;
+        }
+        const result = await odoo.writeOff({ line_ids: ids, writeoff_account_id: accountId, date: b.date as string | undefined, label: b.label as string | undefined });
+        await deps.invalidate();
+        return { success: true, ...result };
+      } catch (err) {
+        return odooError(reply, err);
+      }
+    },
+  );
+
   // Deletes a draft entry, or cancels it when Odoo won't delete it (e.g. it already has a number).
   app.delete<{ Params: { move_id: string } }>("/api/v1/payments/draft-entry/:move_id", async (req, reply) => {
     const id = Number(req.params.move_id);

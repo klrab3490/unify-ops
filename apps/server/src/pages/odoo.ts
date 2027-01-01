@@ -53,6 +53,8 @@ export interface OdooPage {
     /** ISO 8601 with a zone: Odoo's mail queue sends it then instead of now. */
     scheduled_at?: string;
   }): Promise<SentEmail>;
+  /** Writes off what's left open on journal items: posts a balanced entry and reconciles it with them. */
+  writeOff(req: { line_ids: number[]; writeoff_account_id: number; date?: string; label?: string }): Promise<WriteOffResult>;
   /** Uploads files once, to share between emails (sendEmail's attachment_ids). */
   uploadAttachments(files: { name: string; content_base64: string; mimetype?: string }[]): Promise<number[]>;
   /** The connected Odoo's version and signed-in user. */
@@ -65,6 +67,15 @@ export interface OdooPage {
     email_cc?: string;
     attachments?: { name: string; content_base64: string; res_model?: string; res_id?: number }[];
   }): Promise<{ mail_id: number; template_id: number; template_model: string; attachment_ids: number[] }>;
+}
+
+export interface WriteOffResult {
+  move_id: number;
+  move_name: string;
+  state: string;
+  amount: number;
+  writeoff_account: string;
+  remaining_open: number;
 }
 
 /** What sendEmail did. `state` is Odoo's mail.mail state after the send: outgoing (queued or
@@ -139,6 +150,9 @@ export class McpOdooPage implements OdooPage {
   }
   sendEmail(mail: Parameters<OdooPage["sendEmail"]>[0]) {
     return this.call<SentEmail>("send_email", mail);
+  }
+  writeOff(req: Parameters<OdooPage["writeOff"]>[0]) {
+    return this.call<WriteOffResult>("write_off_lines", req);
   }
   async uploadAttachments(files: { name: string; content_base64: string; mimetype?: string }[]) {
     return (await this.call<{ attachment_ids: number[] }>("upload_attachments", { files })).attachment_ids;
