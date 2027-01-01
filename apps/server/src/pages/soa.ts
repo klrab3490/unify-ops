@@ -347,15 +347,21 @@ export async function audit(
   const sourceId = ctx.deps.sourceId() ?? "none";
   const period = resolvePeriod(opts.target);
   const typeDomain = await mappedPartnerTypeDomain(odoo, sourceId, opts.partner_type, await store.settings());
-  const minBalance = ["outstanding_amount", ">=", opts.min_balance];
+  // Odoo keeps what you owe a creditor as a negative balance: creditors (and "all") match it
+  // either way. Debtors keep the positive side only, as before.
+  const minBalance: unknown[] = opts.partner_type === "debtor" || opts.min_balance <= 0
+    ? [["outstanding_amount", ">=", opts.min_balance]]
+    : ["|", ["outstanding_amount", ">=", opts.min_balance], ["outstanding_amount", "<=", -opts.min_balance]];
   // Plain conditions are listed as-is (Odoo ANDs them); one with OR is combined explicitly.
-  const domain: unknown[] = typeDomain.every((d) => Array.isArray(d))
-    ? [minBalance, ...typeDomain]
-    : ["&", minBalance, ...andAll(typeDomain)];
-  const recs = await odoo.searchAll("partner.outstanding", domain, {
+  const domain: unknown[] = minBalance.length === 1 && typeDomain.every((d) => Array.isArray(d))
+    ? [...minBalance, ...typeDomain]
+    : typeDomain.length ? ["&", ...minBalance, ...andAll(typeDomain)] : minBalance;
+  const found = await odoo.searchAll("partner.outstanding", domain, {
     fields: ["id", "name", "partner_id", "email", "mobile", "original_amount", "outstanding_amount", "due_amount", "overdue_amount", "outstanding_lines", "followup_email", "followup_schedule"],
     order: "outstanding_amount desc, id asc",
   });
+  // Amounts as the size of the balance (what's owed, whichever way), biggest first.
+  const recs = found.map(asOwed).sort((a, b) => num(b.outstanding_amount) - num(a.outstanding_amount) || a.id - b.id);
   const ids = recs.map((r) => r.id);
   const partnerIds = [...new Set(recs.map((r) => m2oId(r.partner_id)).filter((x): x is number => x !== null))];
   const outByPartner = new Map<number, number>();
@@ -432,6 +438,8 @@ export async function audit(
       has_custom_routing: !!sv,
       original_amount: r2(num(r.original_amount)),
       outstanding_balance: r2(num(r.outstanding_amount)),
+      /** "payable": Odoo's balance is negative, i.e. you owe them (amounts are shown as positive). */
+      balance_direction: r.payable ? "payable" : "receivable",
       overdue_amount: r2(num(r.overdue_amount)),
       due_amount: r2(num(r.due_amount)),
       invoices_count: ((r.outstanding_lines as number[]) ?? []).length,
@@ -539,14 +547,31 @@ export async function audit(
   };
 }
 
+/**
+ * An Outstanding record with its amounts as the size of the balance. Odoo keeps what you owe a
+ * creditor as negative amounts; the app shows them as positive "to pay" figures, with `payable`.
+ */
+export function asOwed<T extends Rec>(r: T): T & { payable: boolean } {
+  const payable = num(r.outstanding_amount) < 0;
+  if (!payable) return { ...r, payable };
+  const flip = (v: unknown) => (typeof v === "number" ? -v : v);
+  return {
+    ...r, payable,
+    original_amount: flip(r.original_amount), outstanding_amount: flip(r.outstanding_amount),
+    due_amount: flip(r.due_amount), overdue_amount: flip(r.overdue_amount),
+  };
+}
+
 // ─── Outstanding lines (company detail, monthly breakdown) ───────────────────
 
 export async function outstandingLines(odoo: OdooPage, id: number) {
-  const [rec] = await odoo.search("partner.outstanding", [["id", "=", id]], {
+  const [found] = await odoo.search("partner.outstanding", [["id", "=", id]], {
     fields: ["id", "name", "partner_id", "original_amount", "outstanding_amount", "due_amount", "overdue_amount", "email", "outstanding_lines", "followup_schedule"],
     limit: 1,
   });
-  if (!rec) throw new NotFound(`partner.outstanding ID ${id} not found.`);
+  if (!found) throw new NotFound(`partner.outstanding ID ${id} not found.`);
+  const rec = asOwed(found);
+  const sign = rec.payable ? -1 : 1;
   const pid = m2oId(rec.partner_id);
   let partner: Rec | undefined;
   if (pid) {
@@ -568,8 +593,9 @@ export async function outstandingLines(odoo: OdooPage, id: number) {
       limit: 2000,
     });
     for (const ld of data) {
-      const inv = num(ld.invoice_amount);
-      const out = num(ld.outstanding_amount);
+      // On a payable account, bills are negative and payments positive: flip them.
+      const inv = num(ld.invoice_amount) * sign;
+      const out = num(ld.outstanding_amount) * sign;
       const name = String(ld.name || "");
       const isPayment = inv < 0 || out < 0 || /^(PBNK|PCSH|PAY|BNK|CSH)/.test(name);
       const date = (ld.date as string) || (ld.due_date as string) || "";
@@ -626,6 +652,7 @@ export async function outstandingLines(odoo: OdooPage, id: number) {
     original_amount: num(rec.original_amount),
     outstanding_amount: total,
     total_outstanding: total,
+    balance_direction: rec.payable ? "payable" : "receivable",
     due_amount: num(rec.due_amount),
     overdue_amount: num(rec.overdue_amount),
     total_overdue: num(rec.overdue_amount),
@@ -1127,7 +1154,7 @@ export async function registerSoaPages(app: FastifyInstance, deps: PageDeps): Pr
     const d = await deps.cached(req, reply, `outstanding-lines:${id}`, () => outstandingLines(odoo, id));
     return {
       outstanding_id: d.outstanding_id, customer_name: d.customer_name, email: d.email,
-      outstanding_amount: d.outstanding_amount, total_outstanding: d.outstanding_amount,
+      outstanding_amount: d.outstanding_amount, total_outstanding: d.outstanding_amount, balance_direction: d.balance_direction,
       overdue_amount: d.overdue_amount, total_overdue: d.overdue_amount, original_amount: d.original_amount,
       invoiced_pending: d.invoiced_pending, total_payments: d.total_payments, monthly_breakdown: d.monthly_breakdown,
       invoices: d.invoices, payments: d.payments, credit_limit: d.credit_limit, credit_terms: d.credit_terms, payment_terms: d.payment_terms,
@@ -1273,7 +1300,7 @@ export async function registerSoaPages(app: FastifyInstance, deps: PageDeps): Pr
     const out = [...local];
     try {
       const off = await deps.cached(req, reply, "skipped-in-odoo", () =>
-        odoo.search("partner.outstanding", [["followup_email", "=", false], ["outstanding_amount", ">=", 0.01]], { fields: ["id", "name", "partner_id", "email"], limit: 500 }));
+        odoo.search("partner.outstanding", [["followup_email", "=", false], "|", ["outstanding_amount", ">=", 0.01], ["outstanding_amount", "<=", -0.01]], { fields: ["id", "name", "partner_id", "email"], limit: 500 }));
       for (const r of off) {
         if (seen.has(r.id)) continue;
         seen.add(r.id);

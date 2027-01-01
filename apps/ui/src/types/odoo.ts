@@ -7,6 +7,8 @@ export interface CustomerAuditItem {
   cc_emails?: string[];
   has_custom_routing?: boolean;
   outstanding_balance: number;
+  /** "payable": the balance is negative in Odoo, i.e. you owe them; amounts are shown as positive. */
+  balance_direction?: "payable" | "receivable";
   overdue_amount: number;
   due_amount?: number;
   original_amount?: number;

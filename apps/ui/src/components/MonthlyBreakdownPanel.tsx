@@ -243,6 +243,7 @@ export function MonthlyBreakdownPanel({
                     </span>
                     <span className="text-[12.5px] font-semibold text-slate-900 tabular whitespace-nowrap">
                       {formatAmount(c.outstanding_balance, 0)}
+                      {c.balance_direction === "payable" && <span className="ml-1.5 align-middle rounded px-1 py-px text-[10px] font-medium bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20" title="Negative balance in Odoo: you owe this account">You owe</span>}
                     </span>
                   </span>
                   <span className="mt-1 flex items-baseline justify-between gap-3 text-[11.5px]">
