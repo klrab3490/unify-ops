@@ -6,6 +6,20 @@ is built, so add the section in the same change as the version bump.
 
 Write for the person using the app: what they'll notice, not how it was built.
 
+## 0.1.10
+
+### Fixed
+
+- SOA account breakdown: lines already settled in Odoo (for example after matching a write-off)
+  no longer show up: no more 0.00 month rows, and settled payments aren't listed under
+  **Payments and credits** at their full original amount.
+
+### New
+
+- Write off what's left open on an account's payments: one posted entry in Miscellaneous
+  Operations to your write-off account, matched to those payments so they're cleared. (Available
+  to the app's Odoo connection; there's no button for it yet.)
+
 ## 0.1.9
 
 ### Fixed
