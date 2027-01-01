@@ -416,7 +416,7 @@ export function CustomerTable({
                           <div className="text-[11.5px] text-slate-400 tabular">Account {c.outstanding_id}</div>
                         </TableCell>
                         <TableCell className="whitespace-normal py-3 px-3">
-                          <div className="font-semibold text-slate-900 tabular whitespace-nowrap">{formatAmount(c.outstanding_balance)}</div>
+                          <div className="font-semibold text-slate-900 tabular whitespace-nowrap">{formatAmount(c.outstanding_balance)}{c.balance_direction === "payable" && <span className="ml-1.5 align-middle rounded px-1 py-px text-[10px] font-medium bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20" title="Negative balance in Odoo: you owe this account">You owe</span>}</div>
                           <div className="mt-1.5 w-full max-w-[200px]">
                             <CreditBar customer={c} compact />
                           </div>

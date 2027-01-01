@@ -165,6 +165,7 @@ export function CustomerCard({
             <p className="text-[20px] leading-none font-semibold tracking-tight text-slate-900 tabular truncate">
               <span className="text-[11.5px] font-medium text-slate-400 mr-1">AED</span>
               {formatAmount(customer.outstanding_balance)}
+              {customer.balance_direction === "payable" && <span className="ml-1.5 align-middle rounded px-1 py-px text-[10px] font-medium bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20" title="Negative balance in Odoo: you owe this account">You owe</span>}
             </p>
             {overdue > 0 ? (
               <p className="text-[12px] text-rose-700 tabular whitespace-nowrap">

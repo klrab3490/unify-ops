@@ -29,6 +29,7 @@ class FakeOdoo implements OdooPage {
       switch (op) {
         case "=": return id === v || (v === false && (x === false || x === undefined));
         case ">=": return Number(x) >= Number(v);
+        case "<=": return Number(x) <= Number(v);
         case "<": return String(x) < String(v);
         case "in": return (v as unknown[]).includes(id);
         case "ilike": return String(x ?? "").toLowerCase().includes(String(v).toLowerCase());
@@ -37,6 +38,7 @@ class FakeOdoo implements OdooPage {
     };
     while (items.length) {
       const it = items.shift();
+      if (it === "&") continue; // AND is the default
       if (it === "|") {
         const a = items.shift();
         const b = items.shift();
@@ -111,11 +113,16 @@ function fixture() {
       { id: 10, name: "Alpha Trading", partner_id: [100, "Alpha Trading"], email: "ap@alpha.test;boss@alpha.test", is_debtor: true, original_amount: 500, outstanding_amount: 400, due_amount: 0, overdue_amount: 400, outstanding_lines: [1, 2], followup_email: true, followup_schedule: "30" },
       { id: 11, name: "Beta Foods", partner_id: [101, "Beta Foods"], email: "pay@beta.test", is_debtor: true, original_amount: 90, outstanding_amount: 90, due_amount: 90, overdue_amount: 0, outstanding_lines: [3], followup_email: true },
       { id: 12, name: "Vendor Co", partner_id: [102, "Vendor Co"], email: "v@vendor.test", is_debtor: false, original_amount: 50, outstanding_amount: 50, overdue_amount: 0, outstanding_lines: [], followup_email: true },
+      // What you owe a vendor: Odoo keeps it negative.
+      { id: 13, name: "Gas Supplier", partner_id: [104, "Gas Supplier"], email: "ar@supplier.test", is_debtor: false, original_amount: -1000, outstanding_amount: -700, due_amount: -200, overdue_amount: -500, outstanding_lines: [4, 5, 6], followup_email: true },
     ],
     "partner.outstanding.line": [
       { id: 1, name: "INV/2026/0001", date: old, due_date: old, days: -30, invoice_amount: 500, outstanding_amount: 500 },
       { id: 2, name: "PBNK1/2026/0001", date: old, due_date: old, days: 0, invoice_amount: -100, outstanding_amount: -100 },
       { id: 3, name: "INV/2026/0002", date: ymd(today), due_date: ymd(today), days: 20, invoice_amount: 90, outstanding_amount: 90 },
+      { id: 4, name: "BILL/2026/0001", date: old, due_date: old, days: -15, invoice_amount: -800, outstanding_amount: -800 },
+      { id: 5, name: "BILL/2026/0002", date: ymd(today), due_date: ymd(today), days: 30, invoice_amount: -200, outstanding_amount: -200 },
+      { id: 6, name: "PBNK1/2026/0002", date: old, due_date: old, days: 0, invoice_amount: 300, outstanding_amount: 300 },
     ],
     "res.partner": [
       { id: 100, name: "Alpha Trading", email: "ap@alpha.test", user_id: [7, "Sam"], credit_limit: 1000, property_payment_term_id: [3, "30 Days"], street: "1 Road", city: "Dubai", country_id: [2, "UAE"], vat: "100" },
@@ -191,6 +198,33 @@ test("outstanding lines split invoices from payments and group by month", async 
     assert.equal(d.monthly_breakdown[0].total_pending, 500);
     assert.equal(d.monthly_breakdown[0].percentage_of_total, 100);
     assert.equal((await t.app.inject({ url: "/api/v1/emails/outstanding-lines/999" })).statusCode, 404);
+  } finally {
+    await t.close();
+  }
+});
+
+test("creditors: what you owe (negative in Odoo) is listed, as a positive amount to pay", async () => {
+  const t = await setup();
+  try {
+    const a = (await t.app.inject({ url: "/api/v1/emails/audit-outstanding?partner_type=creditor&period=this_month&min_invoice_age_days=30" })).json();
+    const all = [...a.delivered_customers, ...a.failed_customers, ...a.not_sent_customers, ...a.current_customers, ...a.skipped_customers];
+    // This fake Odoo has only a debtor flag, so "creditor" can't narrow the list: check the accounts themselves.
+    assert.ok(all.some((c: Rec) => c.outstanding_id === 13), "the negative balance isn't dropped");
+    assert.deepEqual(a.not_sent_customers.map((c: Rec) => c.outstanding_id), [13, 10], "biggest balance first, whichever way it's owed");
+    const supplier = all.find((c: Rec) => c.outstanding_id === 13);
+    assert.deepEqual([supplier.outstanding_balance, supplier.overdue_amount, supplier.due_amount, supplier.balance_direction], [700, 500, 200, "payable"]);
+    assert.equal(supplier.status, "unsent", "overdue bills count as overdue");
+    assert.equal(all.find((c: Rec) => c.outstanding_id === 12).balance_direction, "receivable");
+
+    const debtors = (await t.app.inject({ url: "/api/v1/emails/audit-outstanding?partner_type=debtor&period=this_month&min_invoice_age_days=30" })).json();
+    assert.equal(debtors.summary.total_outstanding_customers, 2, "debtors unchanged");
+
+    const d = (await t.app.inject({ url: "/api/v1/emails/monthly-pending/13" })).json();
+    assert.deepEqual(d.invoices.map((i: Rec) => [i.invoice_number, i.outstanding_amount]), [["BILL/2026/0001", 800], ["BILL/2026/0002", 200]], "bills are the invoices");
+    assert.deepEqual(d.payments.map((p: Rec) => [p.payment_number, p.amount]), [["PBNK1/2026/0002", 300]]);
+    assert.equal(d.outstanding_amount, 700);
+    assert.equal(d.balance_direction, "payable");
+    assert.equal(d.monthly_breakdown.reduce((s: number, m: Rec) => s + Number(m.total_pending), 0), 1000);
   } finally {
     await t.close();
   }
