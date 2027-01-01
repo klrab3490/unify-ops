@@ -6,6 +6,15 @@ is built, so add the section in the same change as the version bump.
 
 Write for the person using the app: what they'll notice, not how it was built.
 
+## 0.1.9
+
+### Fixed
+
+- SOA **Creditors**: vendors you owe money to were missing, because Odoo keeps what you owe as a
+  negative balance. They're listed now, with the amount to pay shown as a positive figure and
+  marked **You owe**. Opening one shows its bills as bills (they were all listed as payments)
+  and the monthly breakdown adds up.
+
 ## 0.1.8
 
 ### New
