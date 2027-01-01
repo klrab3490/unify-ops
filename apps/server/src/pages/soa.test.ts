@@ -114,7 +114,7 @@ function fixture() {
       { id: 11, name: "Beta Foods", partner_id: [101, "Beta Foods"], email: "pay@beta.test", is_debtor: true, original_amount: 90, outstanding_amount: 90, due_amount: 90, overdue_amount: 0, outstanding_lines: [3], followup_email: true },
       { id: 12, name: "Vendor Co", partner_id: [102, "Vendor Co"], email: "v@vendor.test", is_debtor: false, original_amount: 50, outstanding_amount: 50, overdue_amount: 0, outstanding_lines: [], followup_email: true },
       // What you owe a vendor: Odoo keeps it negative.
-      { id: 13, name: "Gas Supplier", partner_id: [104, "Gas Supplier"], email: "ar@supplier.test", is_debtor: false, original_amount: -1000, outstanding_amount: -700, due_amount: -200, overdue_amount: -500, outstanding_lines: [4, 5, 6], followup_email: true },
+      { id: 13, name: "Gas Supplier", partner_id: [104, "Gas Supplier"], email: "ar@supplier.test", is_debtor: false, original_amount: -1000, outstanding_amount: -700, due_amount: -200, overdue_amount: -500, outstanding_lines: [4, 5, 6, 7, 8], followup_email: true },
     ],
     "partner.outstanding.line": [
       { id: 1, name: "INV/2026/0001", date: old, due_date: old, days: -30, invoice_amount: 500, outstanding_amount: 500 },
@@ -123,6 +123,9 @@ function fixture() {
       { id: 4, name: "BILL/2026/0001", date: old, due_date: old, days: -15, invoice_amount: -800, outstanding_amount: -800 },
       { id: 5, name: "BILL/2026/0002", date: ymd(today), due_date: ymd(today), days: 30, invoice_amount: -200, outstanding_amount: -200 },
       { id: 6, name: "PBNK1/2026/0002", date: old, due_date: old, days: 0, invoice_amount: 300, outstanding_amount: 300 },
+      // Reconciled already: Odoo keeps them at 0 until its next rebuild.
+      { id: 7, name: "PBNK1/2026/0003", date: old, due_date: old, days: 0, invoice_amount: 2646.26, outstanding_amount: 0 },
+      { id: 8, name: "MISC/2026/08/0008", date: old, due_date: old, days: 0, invoice_amount: -113.59, outstanding_amount: 0 },
     ],
     "res.partner": [
       { id: 100, name: "Alpha Trading", email: "ap@alpha.test", user_id: [7, "Sam"], credit_limit: 1000, property_payment_term_id: [3, "30 Days"], street: "1 Road", city: "Dubai", country_id: [2, "UAE"], vat: "100" },
@@ -220,7 +223,7 @@ test("creditors: what you owe (negative in Odoo) is listed, as a positive amount
     assert.equal(debtors.summary.total_outstanding_customers, 2, "debtors unchanged");
 
     const d = (await t.app.inject({ url: "/api/v1/emails/monthly-pending/13" })).json();
-    assert.deepEqual(d.invoices.map((i: Rec) => [i.invoice_number, i.outstanding_amount]), [["BILL/2026/0001", 800], ["BILL/2026/0002", 200]], "bills are the invoices");
+    assert.deepEqual(d.invoices.map((i: Rec) => [i.invoice_number, i.outstanding_amount]), [["BILL/2026/0001", 800], ["BILL/2026/0002", 200]], "bills are the invoices; settled lines are left out");
     assert.deepEqual(d.payments.map((p: Rec) => [p.payment_number, p.amount]), [["PBNK1/2026/0002", 300]]);
     assert.equal(d.outstanding_amount, 700);
     assert.equal(d.balance_direction, "payable");
