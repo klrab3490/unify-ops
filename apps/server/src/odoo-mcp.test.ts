@@ -210,11 +210,11 @@ test("changes are limited to what pages need", async () => {
 
 test("write_off_lines posts one balanced entry and reconciles it with the open lines", async () => {
   const calls: { model: string; method: string; args: unknown[]; kwargs: Record<string, unknown> }[] = [];
-  let residuals: Record<number, number> = { 21: 0.01, 22: 1124.78, 31: 50 };
+  let residuals: Record<number, number> = { 21: 0.01, 22: 499.99, 31: 50 };
   const lines: Record<number, Record<string, unknown>> = {
-    21: { id: 21, account_id: [5, "201002 Payables"], partner_id: [9, "Gas Co"], company_id: [1, "Acme"], parent_state: "posted", reconciled: false, move_name: "PBNK1/2026/00309" },
-    22: { id: 22, account_id: [5, "201002 Payables"], partner_id: [9, "Gas Co"], company_id: [1, "Acme"], parent_state: "posted", reconciled: false, move_name: "PBNK1/2026/00403" },
-    31: { id: 31, account_id: [5, "201002 Payables"], partner_id: [10, "Other"], company_id: [1, "Acme"], parent_state: "posted", reconciled: false, move_name: "PBNK1/2026/00500" },
+    21: { id: 21, account_id: [5, "211000 Payables"], partner_id: [9, "Gas Co"], company_id: [1, "Acme"], parent_state: "posted", reconciled: false, move_name: "PBNK1/2026/0101" },
+    22: { id: 22, account_id: [5, "211000 Payables"], partner_id: [9, "Gas Co"], company_id: [1, "Acme"], parent_state: "posted", reconciled: false, move_name: "PBNK1/2026/0102" },
+    31: { id: 31, account_id: [5, "211000 Payables"], partner_id: [10, "Other"], company_id: [1, "Acme"], parent_state: "posted", reconciled: false, move_name: "PBNK1/2026/0103" },
   };
   const server = createServer(async (req, res) => {
     let raw = "";
@@ -227,7 +227,7 @@ test("write_off_lines posts one balanced entry and reconciles it with the open l
     calls.push({ model, method, args, kwargs });
     const ids = (args[0] ?? []) as number[];
     if (model === "account.move.line" && method === "read") return reply(ids.filter((i) => lines[i]).map((i) => ({ ...lines[i], amount_residual: residuals[i] ?? 0 })));
-    if (model === "account.account" && method === "read") return reply(ids.map((i) => ({ id: i, display_name: i === 5 ? "201002 Payables" : "400035 Write Off", reconcile: i === 5 })));
+    if (model === "account.account" && method === "read") return reply(ids.map((i) => ({ id: i, display_name: i === 5 ? "211000 Payables" : "699000 Write Off", reconcile: i === 5 })));
     // Tax Adjustments sorts first in a real Odoo; the write-off must still go to Miscellaneous.
     if (model === "account.journal") return reply([{ id: 8, code: "TA", name: "Tax Adjustments" }, { id: 3, code: "MISC", name: "Miscellaneous Operations" }]);
     if (model === "account.move" && method === "create") return reply([700]);
@@ -244,14 +244,14 @@ test("write_off_lines posts one balanced entry and reconciles it with the open l
   const manager = await connect(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, "good");
   try {
     const r = await callOdoo<Record<string, unknown>>(manager, "odoo", "write_off_lines", { line_ids: [21, 22], writeoff_account_id: 88, date: "2027-01-01" });
-    assert.deepEqual(r, { move_id: 700, move_name: "MISC/2027/01/0001", state: "posted", amount: 1124.79, writeoff_account: "400035 Write Off", remaining_open: 0 });
+    assert.deepEqual(r, { move_id: 700, move_name: "MISC/2027/01/0001", state: "posted", amount: 500, writeoff_account: "699000 Write Off", remaining_open: 0 });
     const create = calls.find((c) => c.model === "account.move" && c.method === "create")!;
     const vals = (create.args[0] as Record<string, unknown>[])[0]!;
     assert.deepEqual([vals.move_type, vals.journal_id, vals.date], ["entry", 3, "2027-01-01"]);
     const [[, , clear], [, , expense]] = vals.line_ids as [number, number, Record<string, unknown>][];
     // An open debit on payables (overpaid vendor) is cleared by a credit there and a debit to the write-off account.
-    assert.deepEqual([clear.account_id, clear.partner_id, clear.debit, clear.credit], [5, 9, 0, 1124.79]);
-    assert.deepEqual([expense.account_id, expense.debit, expense.credit], [88, 1124.79, 0]);
+    assert.deepEqual([clear.account_id, clear.partner_id, clear.debit, clear.credit], [5, 9, 0, 500]);
+    assert.deepEqual([expense.account_id, expense.debit, expense.credit], [88, 500, 0]);
     assert.deepEqual(calls.find((c) => c.method === "action_post")!.args[0], [700]);
     assert.deepEqual(calls.find((c) => c.method === "reconcile")!.args[0], [701, 21, 22]);
 

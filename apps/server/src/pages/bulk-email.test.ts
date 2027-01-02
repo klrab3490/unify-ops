@@ -113,8 +113,8 @@ test("the message becomes simple HTML with the company's name, escaped", () => {
 
 test("a formatted message keeps bold, italic, lists and links, and nothing else", () => {
   assert.equal(
-    sanitizeEmailHtml('<div>Dear <b>{company}</b>,</div><div><br></div><div><i>Closed</i> on <u>1 Jan</u> &amp; <s>2</s></div><ul><li>One</li><li><strong>Two</strong></li></ul><ol><li><em>x</em></li></ol><p>See <a href="https://obaidgases.com/x?a=1&b=2">site</a> or <a href="mailto:info@x.com">mail</a></p>'),
-    '<div>Dear <b>{company}</b>,</div><div><br/></div><div><i>Closed</i> on <u>1 Jan</u> &amp; <s>2</s></div><ul><li>One</li><li><strong>Two</strong></li></ul><ol><li><em>x</em></li></ol><p>See <a href="https://obaidgases.com/x?a=1&amp;b=2" target="_blank" rel="noopener">site</a> or <a href="mailto:info@x.com" target="_blank" rel="noopener">mail</a></p>',
+    sanitizeEmailHtml('<div>Dear <b>{company}</b>,</div><div><br></div><div><i>Closed</i> on <u>1 Jan</u> &amp; <s>2</s></div><ul><li>One</li><li><strong>Two</strong></li></ul><ol><li><em>x</em></li></ol><p>See <a href="https://example.com/x?a=1&b=2">site</a> or <a href="mailto:info@x.com">mail</a></p>'),
+    '<div>Dear <b>{company}</b>,</div><div><br/></div><div><i>Closed</i> on <u>1 Jan</u> &amp; <s>2</s></div><ul><li>One</li><li><strong>Two</strong></li></ul><ol><li><em>x</em></li></ol><p>See <a href="https://example.com/x?a=1&amp;b=2" target="_blank" rel="noopener">site</a> or <a href="mailto:info@x.com" target="_blank" rel="noopener">mail</a></p>',
   );
   // Scripts, handlers, styles, other tags and javascript: links come out as harmless text.
   const evil = sanitizeEmailHtml('<script>alert(1)</script><b onclick="x()">hi</b><img src=x onerror=alert(1)><a href="javascript:alert(1)">l</a><span style="color:red">s</span><iframe src="//e"></iframe>');

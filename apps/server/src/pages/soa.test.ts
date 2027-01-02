@@ -127,8 +127,8 @@ function fixture() {
       { id: 5, name: "BILL/2026/0002", date: ymd(today), due_date: ymd(today), days: 30, invoice_amount: -200, outstanding_amount: -200 },
       { id: 6, name: "PBNK1/2026/0002", date: old, due_date: old, days: 0, invoice_amount: 300, outstanding_amount: 300 },
       // Reconciled already: Odoo keeps them at 0 until its next rebuild.
-      { id: 7, name: "PBNK1/2026/0003", date: old, due_date: old, days: 0, invoice_amount: 2646.26, outstanding_amount: 0 },
-      { id: 8, name: "MISC/2026/08/0008", date: old, due_date: old, days: 0, invoice_amount: -113.59, outstanding_amount: 0 },
+      { id: 7, name: "PBNK1/2026/0003", date: old, due_date: old, days: 0, invoice_amount: 1250.4, outstanding_amount: 0 },
+      { id: 8, name: "MISC/2026/08/0001", date: old, due_date: old, days: 0, invoice_amount: -75.25, outstanding_amount: 0 },
     ],
     "res.partner": [
       { id: 100, name: "Alpha Trading", email: "ap@alpha.test", user_id: [7, "Sam"], credit_limit: 1000, property_payment_term_id: [3, "30 Days"], street: "1 Road", city: "Dubai", country_id: [2, "UAE"], vat: "100" },

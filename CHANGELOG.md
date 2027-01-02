@@ -6,6 +6,13 @@ is built, so add the section in the same change as the version bump.
 
 Write for the person using the app: what they'll notice, not how it was built.
 
+## 0.1.11
+
+### Changed
+
+- The app's About info now shows "Copyright © 2026 Rahul A B".
+- The README shows the project's M8ven trust score.
+
 ## 0.1.10
 
 ### Fixed
