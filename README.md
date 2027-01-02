@@ -13,7 +13,8 @@ reports, read live from your Odoo and kept ready to open instantly.
 [![Release](https://img.shields.io/github/v/release/klrab3490/unify-ops?include_prereleases&sort=semver)](https://github.com/klrab3490/unify-ops/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.18-339933?logo=node.js&logoColor=white)](package.json)
-[![M8ven Score](https://m8ven.ai/badge/mcp/klrab3490-unify-ops-qdvf4x?v=15b6099157d1ed7a5d0cd24b00ec5b00)](https://m8ven.ai/mcp/klrab3490-unify-ops-qdvf4x?s=readme)
+[![M8ven Score](https://m8ven.ai/badge/mcp/klrab3490/unify-ops)](https://m8ven.ai/mcp/klrab3490/unify-ops?s=readme)
+[![M8ven Tool Check](https://img.shields.io/badge/M8ven-Tool%20Check-2e7d5b)](https://m8ven.ai/api/mcp/tool-check)
 
 [Download](#download) &nbsp;|&nbsp; [Getting started](#getting-started) &nbsp;|&nbsp; [Configuration](#configuration) &nbsp;|&nbsp; [Contributing](CONTRIBUTING.md) &nbsp;|&nbsp; [Report a bug](https://github.com/klrab3490/unify-ops/issues/new/choose)
 
