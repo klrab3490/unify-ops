@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { isCrossSiteWrite } from "@/lib/same-origin";
 
 /**
  * Forwards /api/* to the dedicated Unify Ops server (apps/server).
@@ -12,6 +13,9 @@ async function proxy(req: NextRequest, ctx: RouteContext<"/api/[...path]">): Pro
   const backend = process.env.BACKEND_URL;
   if (!backend) {
     return Response.json({ error: "BACKEND_URL is not configured" }, { status: 503 });
+  }
+  if (isCrossSiteWrite(req.method, req.headers)) {
+    return Response.json({ error: "Cross-site request refused" }, { status: 403 });
   }
   const { path } = await ctx.params;
   const target = new URL(`/api/${path.map(encodeURIComponent).join("/")}`, backend);

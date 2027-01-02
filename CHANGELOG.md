@@ -6,6 +6,15 @@ is built, so add the section in the same change as the version bump.
 
 Write for the person using the app: what they'll notice, not how it was built.
 
+## 0.1.12
+
+### Fixed
+
+- Security: another website open in your browser can no longer make Unify Ops act for you (for
+  example, send the queued or failed emails from your Odoo). Changes are accepted only from the
+  app's own pages.
+- Updated two build tools' dependencies that had published security fixes.
+
 ## 0.1.11
 
 ### Changed

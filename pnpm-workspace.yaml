@@ -9,11 +9,14 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
 
+minimumReleaseAgeExclude:
+  - tar@8.2.5
+
 nodeLinker: hoisted
 
 # Patched versions for electron-builder's build-time dependencies (pnpm audit).
 # electron-builder 26.18.0 still pins the vulnerable ranges. Remove once it updates.
 overrides:
-  tar@<8.0.2: 8.1.8
+  tar@<8.2.1: 8.2.5
   semver@>=7.0.0 <7.8.6: 7.8.6
-  minimatch@>=9.0.0 <11.0.8: 11.0.13
+  minimatch@>=9.0.0 <11.0.25: 11.0.33
