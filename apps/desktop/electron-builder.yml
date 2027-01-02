@@ -1,5 +1,6 @@
 appId: com.unifyops.desktop
 productName: Unify Ops
+copyright: Copyright © 2026 Rahul A B
 executableName: unify-ops
 # The app has no native dependencies (main is bundled by esbuild), so skip
 # @electron/rebuild. Its node-gyp can't use the patched tar 8 that
